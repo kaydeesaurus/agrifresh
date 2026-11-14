@@ -1,0 +1,339 @@
+# AgriFresh — HTTP API Specification
+
+**Status: Proposed.** No route handlers exist in this repository (2026-11-14). This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+
+**Binding constraints that this contract must satisfy**
+
+| Constraint | Consequence for every endpoint | Source |
+|---|---|---|
+| Writes to transactional tables only via procedures | No endpoint performs table DML; checkout calls `sp_place_order`, status change calls `sp_advance_leg` | Q25, FR-27 |
+| The client never supplies prices, totals, roles or stock | Requests carry ids and quantities only; the server re-reads prices from `products` and the cart from the DB | Q20, FR-26, FR-29 |
+| Every protected action is authorised server-side | Role + farm scope checked in the handler, then again by DB grants | FR-05, NFR-01 |
+| No stack traces, no SQL errors surfaced | All failures return the error envelope (§4) | FR-74 |
+| Money is exact | Amounts are decimal strings (`"12.50"`), never JSON numbers | Q12, NFR-10 |
+
+**Resource vocabulary.** The database table is `seller_orders`; the domain term — and the term used in these routes — is **leg**. `leg` and `order` appear in URLs; `seller_order` never does. One order has 1..N legs; all status, slot, fee and payment facts hang off a leg (`ERD.md` §2.10).
+
+Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · [`ERD.md`](ERD.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`APP-FLOWS.md`](APP-FLOWS.md) · [`DESIGN.md`](DESIGN.md) · [`CONVENTIONS.md`](CONVENTIONS.md)
+
+---
+
+## 1. Scope of the contract
+
+**In:** registration, login/logout, catalog read, cart, slot availability, checkout, order/leg read, leg transitions, product management, slot management, farm list, reports.
+
+**Out — no endpoint exists for:** payment collection or refund (payment state is a consequence of a leg transition, BR-24), notifications, image upload, search, wishlists, reviews, capacity reservation, password reset (`REQUIREMENTS.md` §7).
+
+---
+
+## 2. Transport and conventions
+
+| Item | Rule | Label |
+|---|---|---|
+| Base path | `/api` under the Next.js App Router; JSON request and response bodies | Proposed |
+| Auth | Session cookie issued at login, `httpOnly` + signed; sent automatically by the browser | Approved mechanism (M2), cookie name Proposed |
+| Roles | `customer`, `farmer`, `admin` — the session's role, never a request field | Approved (Q3, FR-05) |
+| Scope | Farmer requests are filtered to farms where `farm_members` lists the user; admin bypasses the filter | Approved (Q1, Q7) |
+| Money | Decimal string, PHP, 2 dp | Approved (Q12) |
+| Timestamps | `DATETIME`, server-local, exposed as-is; no timezone conversion | Approved (CN-12, `ERD.md` §1) |
+| IDs | Opaque integers; a foreign id is a 404, never a 403 with data | Approved (FR-62) |
+| Errors | `{ "error": { "code": "...", "message": "...", "fields": {...} } }` | Proposed |
+| Validation | Validate at the handler; field errors keyed by field name | Approved intent (FR-74, NFR-13) |
+| Pagination / search | Catalog is server-paginated at 24 per page (`?page=`, D-7). No search; the only filter is category (and farm, for scoping). Other lists load in full at seed volume | Approved policy (D-7), response shape Proposed |
+| Idempotency | Checkout is not idempotent; a repeat submit fails with `EMPTY_CART` because the first call cleared the cart | Derived from FR-31 |
+
+### Role shorthand
+
+`public` (no session) · `customer` · `farmer` (member of ≥ 1 farm) · `admin` · `any` (any authenticated role).
+
+---
+
+## 3. Error envelope and codes
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_STOCK",
+    "message": "Only 5 left of Tomatoes.",
+    "fields": { "qty": "Requested 99, available 5." }
+  }
+}
+```
+
+| Code | HTTP | Meaning | Requirement |
+|---|---|---|---|
+| `VALIDATION_ERROR` | 400 | Missing or invalid field; `fields` names each one | FR-74 |
+| `AUTH_REQUIRED` | 401 | No valid session | FR-22 |
+| `INVALID_CREDENTIALS` | 401 | Unknown email **or** wrong password — identical body for both | FR-02 |
+| `FORBIDDEN` | 403 | Authenticated, but the session's role may not use this endpoint | FR-05 |
+| `NOT_FOUND` | 404 | Missing, retired, outside the caller's farm scope, or otherwise not visible to the caller | FR-62, FR-04 |
+| `CONFLICT` | 409 | Duplicate email / duplicate slot window | FR-01, Q27 |
+| `EMPTY_CART` | 409 | Checkout with nothing in the cart | FR-25 |
+| `INSUFFICIENT_STOCK` | 409 | Any line exceeds stock; nothing is written | FR-26 |
+| `SLOT_INVALID` | 409 | Slot missing, inactive, past, or for another farm | FR-49, FR-51, Q22 |
+| `SLOT_TYPE_MISMATCH` | 409 | Slot type ≠ order fulfillment | FR-49, `ERD.md` invariant 8 |
+| `DELIVERY_ADDRESS_REQUIRED` | 400 | `fulfillment = delivery` without an address | FR-50 |
+| `ILLEGAL_TRANSITION` | 409 | Target status not reachable from the current one | FR-36, BR-01 |
+| `STOCK_RESTORE_FAILED` | 500 | Refusal during reject/cancel restoration; leg unchanged | BR-13 |
+| `INTERNAL` | 500 | Unexpected failure; generic message, detail only in the server log | FR-74 |
+
+`STOCK_RESTORE_FAILED` is the only 500 a client can trigger. `INVALID_CREDENTIALS` must not leak which of the two facts failed.
+
+---
+
+## 4. Endpoint index
+
+| # | Method | Path | Roles | Purpose | FR |
+|---|---|---|---|---|---|
+| A1 | POST | `/api/auth/register/customer` | public | Create a customer account | FR-01 |
+| A2 | POST | `/api/auth/register/farmer` | public | Create user + farm + membership atomically | FR-09 |
+| A3 | POST | `/api/auth/login` | public | Start a session | FR-02, FR-03 |
+| A4 | POST | `/api/auth/logout` | any | End the session | FR-07 |
+| A5 | GET | `/api/auth/session` | any | Current user, role, member farms | FR-05 |
+| C1 | GET | `/api/products` | public | Catalog list (active products, active farms) | FR-11, FR-13, FR-14 |
+| C2 | GET | `/api/products/{id}` | public | Product detail | FR-11 |
+| K1 | GET | `/api/cart` | customer | Cart with line and cart totals | FR-18, FR-20 |
+| K2 | POST | `/api/cart/items` | customer | Add a product or increase its quantity | FR-15, FR-21 |
+| K3 | PATCH | `/api/cart/items/{productId}` | customer | Change a line's quantity | FR-16 |
+| K4 | DELETE | `/api/cart/items/{productId}` | customer | Remove a line | FR-17 |
+| S1 | GET | `/api/farms/{farmId}/slots` | customer | Bookable slots for a farm | FR-49, FR-51 |
+| O1 | POST | `/api/orders` | customer | Checkout the cart | FR-23–FR-32 |
+| O2 | GET | `/api/orders` | customer, admin | Order history (own / all), newest first | FR-59, FR-62 |
+| O3 | GET | `/api/orders/{id}` | customer, admin | Order detail with per-leg status | FR-60, FR-61, FR-63 |
+| L1 | GET | `/api/legs` | farmer, admin | Leg queue, scoped by membership | FR-33, FR-39 |
+| L2 | GET | `/api/legs/{id}` | farmer, admin, owning customer | Leg detail: slots, fees, payment, history | FR-53, FR-57 |
+| L3 | POST | `/api/legs/{id}/transitions` | farmer, admin, owning customer (cancel only) | Single status-change entry point | FR-34–FR-41 |
+| P1 | POST | `/api/products` | farmer, admin | Create a product for a farm | FR-43 |
+| P2 | PATCH | `/api/products/{id}` | farmer, admin | Edit details, price, stock, `isActive` | FR-44, FR-45, FR-47 |
+| F1 | GET | `/api/farms` | farmer, admin | Farms the caller may act for | FR-04 |
+| F2 | POST | `/api/farms/{farmId}/slots` | farmer, admin | Publish a slot window | FR-54 |
+| F3 | PATCH | `/api/slots/{id}` | farmer, admin | Edit fee, capacity, `isActive` | FR-54 |
+| F4 | PATCH | `/api/farms/{id}` | admin | Activate/deactivate a farm (kill switch) | FR-13, plan risk 7 |
+| R1 | GET | `/api/reports/sales` | farmer, admin | Sales totals for a date range | FR-65, FR-67 |
+| R2 | GET | `/api/reports/orders` | farmer, admin | Order list for a date range | FR-64, FR-67 |
+| R3 | GET | `/api/reports/popular` | farmer, admin | Products ranked by quantity | FR-66, BR-26 |
+
+---
+
+## 5. Auth
+
+### A1 · `POST /api/auth/register/customer`
+
+```json
+{ "email": "a@example.com", "fullName": "Ana Reyes", "phone": "09171234567", "password": "..." }
+```
+
+`201` → sets session cookie, returns `{ "user": { "id", "email", "fullName", "role": "customer" } }`.
+`409 CONFLICT` duplicate email · `400 VALIDATION_ERROR`.
+Role is always `customer`; a `role` field in the body is ignored (FR-08).
+
+### A2 · `POST /api/auth/register/farmer`
+
+```json
+{ "email": "...", "fullName": "...", "phone": "...", "password": "...",
+  "farmName": "Hilltop Farm", "farmAddress": "Brgy. 7, Baybay City", "farmPhone": "09181234567" }
+```
+
+`201` → session + `{ user, farm: { id, name } }`. One transaction creates `users`, `farms`, `farm_members`; a failure leaves no `users` row (FR-09). `farmAddress` and `farmPhone` are required (Q29, `farms.address/phone NOT NULL`).
+
+### A3 · `POST /api/auth/login`
+
+`{ "email", "password" }` → `200` session + user, or `401 INVALID_CREDENTIALS` with an identical body for unknown email and wrong password (FR-02). A seeded admin reaches the management screens (FR-03). Rate limiting is not in scope.
+
+### A4 · `POST /api/auth/logout` → `204`, cookie cleared. A protected page then redirects to login (FR-07).
+
+### A5 · `GET /api/auth/session`
+
+`200` → `{ "user": { id, email, fullName, role }, "farms": [{ id, name }] }` where `farms` is the membership list (empty for customers). `401` when unauthenticated. This is the client's only source of role and scope (FR-05, FR-04).
+
+---
+
+## 6. Catalog
+
+### C1 · `GET /api/products?categoryId=&farmId=&page=`
+
+`200` → `{ "items": [ ... ], "page": 1, "pageSize": 24, "total": 412, "totalPages": 18 }`, where each item is `{ id, name, description, unit, price, stockQty, imageUrl, available, category: { id, name }, farm: { id, name } }`. `page` defaults to 1; page size is fixed at 24 (D-7).
+
+- Only `products.is_active = 1` on `farms.is_active = 1` (FR-13).
+- `available` is `stockQty > 0`; a zero-stock product is still listed and marked unavailable (FR-12).
+- Farm name is always present on the card (FR-14).
+- Public: browsing needs no session; adding to the cart does (FR-22).
+
+### C2 · `GET /api/products/{id}`
+
+Same item shape, single object. `404` when retired or its farm is inactive (FR-45).
+
+---
+
+## 7. Cart (customer only)
+
+Cart is persisted in the DB and survives navigation and re-login (FR-20). Stock is not reserved (BR-14).
+
+### K1 · `GET /api/cart`
+
+```json
+{ "items": [ { "productId": 12, "name": "Tomatoes", "unit": "kg", "qty": 2,
+               "unitPrice": "45.00", "lineTotal": "90.00", "stockQty": 5,
+               "farm": { "id": 3, "name": "Hilltop Farm" } } ],
+  "total": "90.00" }
+```
+
+Totals are computed from live `products` values, never stored (Q18, FR-18).
+
+### K2 · `POST /api/cart/items`
+
+`{ "productId": 12, "qty": 2 }` → `200` cart.
+
+- One line per product; adding again increases quantity (FR-21).
+- Resulting quantity above `stock_qty` → `409 INSUFFICIENT_STOCK`, cart unchanged (FR-19).
+- Retired product, or inactive farm → `404 NOT_FOUND` (FR-45, FR-13).
+
+### K3 · `PATCH /api/cart/items/{productId}` — `{ "qty": 3 }`; same stock rule; `qty` must be ≥ 1 (use K4 to remove).
+
+### K4 · `DELETE /api/cart/items/{productId}` → `200` cart without the line (FR-17).
+
+---
+
+## 8. Slots (customer read)
+
+### S1 · `GET /api/farms/{farmId}/slots?type=delivery|pickup&date=YYYY-MM-DD`
+
+`200` → `[{ id, type, slotDate, startTime, endTime, fee, capacity }]`, filtered to `is_active = 1` and future windows of that farm (FR-49, FR-51). `capacity` is informational and is never decremented (out of scope, `ERD.md` OI-5). A farm with no active future slot cannot be checked out — a stated consequence of `slot_id NOT NULL` (Q22).
+
+---
+
+## 9. Checkout and orders
+
+### O1 · `POST /api/orders`
+
+```json
+{ "fulfillment": "delivery",
+  "deliveryAddress": "123 Rizal St., Baybay City",
+  "slots": [ { "farmId": 3, "slotId": 41 }, { "farmId": 7, "slotId": 88 } ] }
+```
+
+`201`:
+
+```json
+{ "order": { "id": 9021, "reference": "ORD-009021", "fulfillment": "delivery",
+             "createdAt": "2026-11-14 10:02:11",
+             "total": "431.50",
+             "legs": [ { "id": 15002, "farm": { "id": 3, "name": "Hilltop Farm" },
+                         "status": "pending", "fee": "20.00", "total": "250.00" } ] } }
+```
+
+Behaviour, all inside `sp_place_order` (Q20, FR-27, FR-28):
+
+- Cart read from the DB inside the procedure; request prices and quantities after the fact are ignored.
+- One leg per farm present in the cart; one `payments` row per leg, `status = unpaid` (FR-55, Q2b).
+- Total = Σ(`qty × price`) + each leg's slot fee (FR-24); lightweight derived, not stored (Q18).
+- Stock checked and decremented in the same transaction; the cart cleared only on success (FR-26, FR-31).
+- `reference` is the display reference derived from `orders.id` (`ORD-` + zero-padded id, D-6); the schema has no reference column and no separate code is stored (`ERD.md` §2.9).
+- `slots` must contain exactly one entry per farm in the cart; a missing or foreign `slotId` → `SLOT_INVALID`.
+
+Errors: `EMPTY_CART`, `INSUFFICIENT_STOCK`, `SLOT_INVALID`, `SLOT_TYPE_MISMATCH`, `DELIVERY_ADDRESS_REQUIRED`, `INTERNAL`. Any failure leaves zero rows and unchanged stock (FR-27, NFR-04).
+
+### O2 · `GET /api/orders`
+
+`200` → array of order summaries, newest first: `{ id, reference, createdAt, fulfillment, total, legs: [{ id, farm, status, total }] }`. Customer sees only their own (FR-59); admin sees all (FR-39, Q7). Order roll-up is computed from legs, never stored (FR-63).
+
+### O3 · `GET /api/orders/{id}`
+
+Order detail with per-leg status, as-ordered line prices, slot, fee, payment status and history. `404` for another customer's order id (FR-62). No line total may change when a farmer later edits a price (FR-29, FR-47, FR-61).
+
+---
+
+## 10. Legs
+
+### L1 · `GET /api/legs?status=&farmId=`
+
+`200` → queue for the caller's farms (`farm_members`), or all farms for an admin (FR-33, FR-39). Filters: `status` (one of the seven), `farmId` (must be permitted). Farmer A never sees farm B (FR-04, BR-09).
+
+### L2 · `GET /api/legs/{id}`
+
+`200` → `{ id, orderId, farm, status, statusLabel, fulfillment, slot: {...}, fee, total, payment: { status, paidAt }, items: [{ productId, name, qty, unitPriceAtSale, lineTotal }], history: [{ from, to, changedBy, changedAt }] }`.
+`statusLabel` renders `ready` as "Ready for Pickup" or "Ready for Delivery" from the order's fulfillment (BR-05). Access: member farmer, admin, or the owning customer — a customer sees their own leg only (FR-53, FR-57, FR-62).
+
+### L3 · `POST /api/legs/{id}/transitions`
+
+`{ "toStatus": "confirmed" }` → `200` updated leg. This is the **only** status-change entry point; it calls `sp_advance_leg` (FR-36).
+
+| Caller | Allowed target | Guard |
+|---|---|---|
+| Farmer (member), admin | `confirmed`, `rejected` from `pending`; `preparing` from `confirmed`; `ready` from `preparing`; `delivered` from `ready` | Membership; graph | 
+| Customer (owner) | `cancelled`, from `pending` only | Ownership; graph | 
+
+Every accepted transition writes old/new/actor/time through the trigger (FR-37) and applies the stock/payment consequences (FR-40, FR-41, BR-13, BR-24). Anything else → `409 ILLEGAL_TRANSITION`. `rejected`, `cancelled`, `delivered` are terminal (BR-03).
+
+---
+
+## 11. Product management
+
+### P1 · `POST /api/products` (farmer, admin)
+
+`{ "farmId": 3, "categoryId": 2, "name": "Kangkong", "description": "...", "unit": "bundle", "price": "15.00", "stockQty": 40, "imageUrl": "/produce/kangkong.jpg" }`
+
+`201` → product. A farmer may only target a farm they are a member of (FR-46); admin any (FR-39). Appears in the catalog immediately (FR-43). `201` body is the same shape as C2.
+
+### P2 · `PATCH /api/products/{id}` (farmer, admin)
+
+Any of `name`, `description`, `unit`, `price`, `stockQty`, `categoryId`, `imageUrl`, `isActive`.
+
+- `price`, `stockQty` changes never touch placed legs — the line keeps `unit_price_at_sale` (FR-47, BR-15).
+- `isActive: false` retires the product: hidden from the catalog, unorderable, still visible on old orders (FR-45, Q10, BR-18). **Products are never deleted**; no `DELETE` route exists.
+
+---
+
+## 12. Farms and slots (management)
+
+### F1 · `GET /api/farms` (farmer, admin) — `[{ id, name, address, phone, isActive }]`, membership-scoped; admin sees all.
+
+### F2 · `POST /api/farms/{farmId}/slots` (farmer, admin)
+
+`{ "type": "delivery", "slotDate": "2026-11-20", "startTime": "08:00", "endTime": "12:00", "capacity": 20, "fee": "20.00" }`
+
+`201` slot. A duplicate `(farmId, slotDate, startTime, type)` → `409 CONFLICT` (Q27). `endTime` must be after `startTime`; `fee ≥ 0`; `capacity > 0` (`ERD.md` §2.6). Seeding keeps every farm's slot window rolling 30 days forward so `slot_id NOT NULL` never blocks a demo sale (Q22).
+
+### F3 · `PATCH /api/slots/{id}` — `fee`, `capacity`, `isActive`. Editing a fee does not change legs already placed (Q5, BR-16).
+
+### F4 · `PATCH /api/farms/{id}` (admin) — `{ "isActive": false }`. Deactivating a farm removes its products from the catalog and blocks new orders; existing legs remain (FR-13, plan risk 7).
+
+---
+
+## 13. Reports
+
+All three accept `?from=YYYY-MM-DD&to=YYYY-MM-DD`; without a range they default to the seeded window. Farmer reports cover the caller's farms; admin reports cover all farms — the sum of farmer totals equals the admin total (FR-68).
+
+| Endpoint | Returns | Basis |
+|---|---|---|
+| R1 `GET /api/reports/sales` | `{ from, to, basis, legs: n, revenue: "…", byFarm: [...] }` | Legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; basis labelled in the response and on screen (Q23, BR-26/27) |
+| R2 `GET /api/reports/orders` | Order rows: customer, date, leg status, amount | FR-64. A mixed order may appear once per leg, with the leg's amount — the order-level amount is the sum of its legs |
+| R3 `GET /api/reports/popular` | Products ranked by quantity sold, not by fee revenue | FR-66, BR-26 |
+
+The `basis` field exists because Q23 requires the basis to be stated, not implied. Reports read through the read-only principal over the reporting views (Q25, NFR-01).
+
+---
+
+## 14. Invariants this contract must never leak
+
+| # | Invariant | Why the contract enforces it |
+|---|---|---|
+| 1 | No price, total or stock figure accepted from a client | Q20, FR-29; a tampered body must be inert |
+| 2 | No `role` accepted at registration | FR-08; `admin` is seed-only |
+| 3 | No status write outside L3 | FR-36; one owner of the graph |
+| 4 | No `DELETE` on products, orders or legs | FR-45, Q10, NFR-01; retirement only |
+| 5 | No cross-customer id access | FR-62; 404, not 403 |
+| 6 | No payment write endpoint | BR-24; payment is derived from the leg's state |
+| 7 | No error detail from the database | FR-74; generic message plus a server log entry |
+
+---
+
+## 15. Open questions (not decided here)
+
+| # | Question | Detail |
+|---|---|---|
+| OQ-1 | Is `rejected` reachable after `confirmed`? | FR-34/FR-38 say a farmer rejects; the state graph only shows rejection from `pending`. Not specified for `confirmed`. Documented in `APP-FLOWS.md` OQ-1. |
+| OQ-2 | ~~What is the customer-facing order reference?~~ | **Resolved** (Q30/D-6): display `ORD-000123`, derived from `orders.id`; no stored column and no schema change. The API returns the formatted string in `reference`. |
+| OQ-3 | When is `payments.status = refunded` actually reachable? | BR-24/Q24 allow `paid → refunded` on cancel/reject, but both transitions can only originate from `pending`, where payment is still `unpaid`. See `APP-FLOWS.md` OQ-3. |
+
+None of these blocks M1. OQ-1 and OQ-3 need a Lead ruling before the deck is built; OQ-2 is resolved by D-6.

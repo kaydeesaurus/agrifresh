@@ -1,0 +1,116 @@
+# AgriFresh — Documentation Index
+
+**Project:** AgriFresh — web-based farm-produce ordering system (IT 313, Eastern Visayas State University).
+**Stage:** design only. No schema, application code, seed data or evidence exists in this repository (verified 2026-11-14). Status claims in these documents mean "designed and approved for build", never "implemented".
+**Date of this revision:** 2026-11-14.
+
+This index is the entry point. Read it before editing any document.
+
+---
+
+## 1. Authority order
+
+Facts are settled in this order. A lower-ranked document never overrides a higher-ranked one.
+
+1. System/safety instructions and the Lead's written rulings.
+2. **Lead rulings Q1–Q31** — `PROJECT-PLAN.md` §10. Binding.
+3. **`REQUIREMENTS.md`** — requirement IDs, labels and acceptance criteria.
+4. **`ERD.md`** — the physical data model. Normative for the schema.
+5. The remaining design documents (architecture, API, flows, design, conventions), which must not contradict 1–4.
+6. **`_extracted/*.md`** — read-only text dumps of the proposal and the rubric. Evidence of what the sources say, not of what was decided.
+
+Where a document cannot be reconciled with a higher-ranked one, the document is wrong and must be corrected — not reinterpreted.
+
+---
+
+## 2. Documents
+
+| Document | Answers | Authority | Status |
+|---|---|---|---|
+| [`REQUIREMENTS.md`](REQUIREMENTS.md) | What must the system do? 75 FRs, 9 rubric-forced NFRs, 27 business rules, constraints, conflicts, gaps | Binding | Authored, traced to sources |
+| [`ERD.md`](ERD.md) | What is the schema? 14 tables, keys, constraints, indexes, 1NF→3NF, invariant map | Normative for schema | Authored; `01_schema.sql` not yet written |
+| [`PROJECT-PLAN.md`](PROJECT-PLAN.md) | How is it built and graded? Rubric reframe, scope, milestones M1–M8, risks, rulings Q1–Q31, deviations | Binding for plan and rulings | Authored; no milestone started |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | How is the system structured? Components, layers, principals, trust boundaries, transaction design, advanced-SQL inventory | Design; derives from 2–4 | Authored (design only) |
+| [`API-SPEC.md`](API-SPEC.md) | What is the HTTP contract? Proposed route handlers, roles, errors, FR traceability | **Proposed** — names may change without changing requirements | Authored (design only) |
+| [`APP-FLOWS.md`](APP-FLOWS.md) | How do users and legs move through the system? Journeys, leg state machine, checkout sequence, payment lifecycle | Design; derives from 2–4 | Authored (design only) |
+| [`DESIGN.md`](DESIGN.md) | What does the interface look like and say? 15 screens, routes, navigation, wireframes, components, states, copy, tokens, responsiveness, accessibility | Approved for build by Q30 (D-1…D-8); visual details refinable | Authored (design only) |
+| [`CONVENTIONS.md`](CONVENTIONS.md) | How is the code written? SQL/app/naming/money/evidence rules | Binding where marked *Approved*, default elsewhere | Authored (design only) |
+| [`_extracted/proposal.md`](_extracted/proposal.md) | Verbatim proposal text (`P:nn` citations) | Evidence only | Generated dump — do not hand-edit |
+| [`_extracted/outline.md`](_extracted/outline.md) | Verbatim rubric/outline text (`O:nn` citations) | Evidence only | Generated dump — do not hand-edit |
+| `AgriFresh.docx` · `Final System Presentation Outline.pdf` | Originals | Evidence only | Never modified |
+
+Superseded or rejected material belongs in `_extracted/` or is recorded as a deviation in `PROJECT-PLAN.md` §11 — never silently deleted.
+
+---
+
+## 3. Single owner of each fact
+
+Duplication is the main source of contradiction in a pack this size. Each fact is written **once**:
+
+| Fact | Owner | Everywhere else |
+|---|---|---|
+| Requirement text, IDs, labels, acceptance criteria | `REQUIREMENTS.md` | cite the `FR-`/`BR-`/`NFR-` id |
+| Lead rulings | `PROJECT-PLAN.md` §10 | cite `Qn` |
+| Table/column/constraint/index design | `ERD.md` | cite the table name; do not restate columns |
+| Component, layer, principal and transaction design | `ARCHITECTURE.md` | cite the component or procedure name |
+| HTTP surface | `API-SPEC.md` | cite the route |
+| User journeys, leg state graph, payment lifecycle | `APP-FLOWS.md` | cite the flow id (`AF-n`) or state name |
+| Screens, page routes, layout, components, user-facing copy, visual tokens, accessibility targets | `DESIGN.md` | cite the screen id (`Sn`) or decision (`D-n`) |
+| Coding rules | `CONVENTIONS.md` | cite the rule id (`CV-n`) |
+| Milestones, evidence map, risks, deviations | `PROJECT-PLAN.md` §6–§11 | cite the milestone (`Mn`) |
+
+Adding detail is allowed; contradicting the owner is not.
+
+---
+
+## 4. Where to look for what
+
+| Task | Start at |
+|---|---|
+| Defend a rubric section | `PROJECT-PLAN.md` §7 verification map → the named artifact |
+| Change the schema | `ERD.md` first, then `REQUIREMENTS.md` if an FR moves, then `01_schema.sql` |
+| Add a screen or route | `DESIGN.md` (screen inventory) + `API-SPEC.md` (propose the route) + `APP-FLOWS.md` (propose the flow) |
+| Resolve "what did the proposal actually say?" | `_extracted/proposal.md` with `P:nn` citations |
+| Resolve "what does the rubric require?" | `_extracted/outline.md` with `O:nn` citations |
+| Brief a new contributor | `README.md` → `ARCHITECTURE.md` → `CONVENTIONS.md` |
+| Prepare the deck | `PROJECT-PLAN.md` M8 + `APP-FLOWS.md` (transaction and state-machine slides) |
+
+---
+
+## 5. Project snapshot
+
+| Item | Value | Source |
+|---|---|---|
+| Application roles | 3 — `customer`, `farmer`, `admin` | Q1, Q3 |
+| DB principals | 3 — operational (app), reporting (read-only views), privileged (setup/seed/owner) | Q25 |
+| Tables | 14 | `ERD.md` |
+| Functional requirements | 75 (34 documented, 31 derived, 10 decisions) | `REQUIREMENTS.md` §10 |
+| Rubric-forced NFRs | 9 (`NFR-01`–`09`); 7 further NFRs are proposed, not required | `REQUIREMENTS.md` §4 |
+| Business rules | 27 (`BR-01`–`27`) | `REQUIREMENTS.md` §5 |
+| Lead rulings | 31 (`Q1`–`Q31`) | `PROJECT-PLAN.md` §10 |
+| Milestones | M1–M8, rubric-weighted | `PROJECT-PLAN.md` §6 |
+| Rubric weights | DB 20, Security 25, Advanced SQL 15, Transactions 15, Indexing 10, Presentation 15 | O:92–206 |
+| Implementation evidence | **None** | — |
+
+---
+
+## 6. Documentation revision log
+
+| Date | Change |
+|---|---|
+| 2026-11-14 | `REQUIREMENTS.md`, `ERD.md`, `PROJECT-PLAN.md` authored (Q1–Q29 rulings recorded). |
+| 2026-11-14 | Created `README.md`, `ARCHITECTURE.md`, `API-SPEC.md`, `APP-FLOWS.md`, `CONVENTIONS.md`. Corrected stale ruling ranges (`Q1–Q19`/`Q1–Q26` → `Q1–Q29`) in the three earlier documents; aligned plan M2 grants with Q25; corrected the business-rule count in `PROJECT-PLAN.md` §11 (26 → 27); corrected the injection-test target in M2 (product search → catalog category filter, since product search is out of scope). |
+| 2026-11-14 | Authored `DESIGN.md` and recorded Q30 (D-1…D-8). `APP-FLOWS.md` §2 route map aligned to it: `/staff/*` replaces `/farmer` + `/admin`, product detail and dashboard pages removed. Ruling range widened to Q1–Q30. |
+| 2026-11-14 | Recorded Q31 (OI-7 accepted): status history starts at the first transition; no AFTER INSERT trigger. `01_schema.sql` is now unblocked. Ranges widened to Q1–Q31. |
+| 2026-11-14 | Consistency pass: aligned `API-SPEC.md` catalog pagination with D-7 and the order reference with D-6 (OQ-2 resolved); added Q27–Q31 to `ERD.md` §7; corrected the staff post-login landing, checkout `CALL` signature and no-product-detail return path in `APP-FLOWS.md` (no dashboard, Q30); deferred checkout re-pricing to `sp_place_order` in `PROJECT-PLAN.md` M3 (Q20) and cross-referenced the flow open questions in plan §9; widened the remaining stale ruling ranges and clarified page-level authorisation and principal-mapping wording (`ARCHITECTURE.md`, `REQUIREMENTS.md` §6); aligned FR-69 with Q25's three access-path principals and `FORBIDDEN`/`NOT_FOUND` with the farm-scope 404 rule; flagged the missing view-only path for R3 in `ARCHITECTURE.md` §8; logged the DESIGN refund-copy conflict in `DESIGN.md` §16 pending a Lead ruling. |
+
+---
+
+## 7. Maintenance rules
+
+1. **Design changes:** when a Lead ruling is issued, update `PROJECT-PLAN.md` §10 first, then every document listed in §3 that the ruling touches, then this index if the document set changes.
+2. **Implementation changes:** a merged change that alters a table, route, flow or rule updates its owner document in the same change. No "docs later".
+3. **Status honesty:** never mark a milestone, requirement or artifact complete without captured evidence. Use **PASSED / FAILED / NOT RUN / BLOCKED / NOT APPLICABLE**, and name the artifact that proves it.
+4. **Labels:** keep `REQUIREMENTS.md` labels (Documented / Derived / Decision / Proposed). New material that is neither sourced nor ruled is **Proposed** and cannot be cited as a requirement.
+5. **No silent deletion:** removing a ruling, requirement or deviation requires the Lead's approval; record the removal in the revision log instead.
+6. **Source dumps stay untouched.** Regenerate from the `.docx`/`.pdf`; never edit `_extracted/` by hand.

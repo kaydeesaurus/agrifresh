@@ -1,0 +1,229 @@
+# AgriFresh — Implementation Plan
+
+Source of truth: `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric).
+Readable text dumps: `docs/_extracted/proposal.md`, `docs/_extracted/outline.md`.
+Status: plan only. No code exists in this repo.
+Documentation index: `docs/README.md`. Schema model: `docs/ERD.md`. Architecture, API, flows, interface and coding rules: `docs/ARCHITECTURE.md`, `docs/API-SPEC.md`, `docs/APP-FLOWS.md`, `docs/DESIGN.md`, `docs/CONVENTIONS.md`.
+
+## 1. What the documents actually require
+
+**Project** (proposal): IT 313, Eastern Visayas State University, IT Department.
+AgriFresh — web-based ordering system connecting farmers directly with customers buying fresh vegetables and fruits.
+Proponents: Jevelyn C. Troyo, Zyrylle Serenuela, Lester John C. Pelio.
+Approved resources: MySQL, Next.js (frontend + backend), TypeORM.
+
+**10 required functionalities** (proposal §Major Functionalities):
+
+| # | Function | Notes from the doc |
+|---|---|---|
+| F1 | User Registration and Login | customers self-register; administrators log in to manage |
+| F2 | Product Catalog | name, image, description, price, stock quantity |
+| F3 | Shopping Cart | select, adjust qty, remove, review before checkout |
+| F4 | Online Ordering and Checkout | submit order, show total from items × qty |
+| F5 | Order Management | farmer views orders, confirm/reject, statuses: Pending → Confirmed → Preparing → Ready for Pickup → Delivered |
+| F6 | Product Management | add/edit/remove, price, stock |
+| F7 | Delivery and Pickup Scheduling | customer chooses delivery or farm pickup, picks an available schedule |
+| F8 | Payment Management | record totals, method, payment status; cash on delivery "if supported" |
+| F9 | Order History and Tracking | previous orders + current status |
+| F10 | Sales and Order Reports | orders, sales totals, popular products |
+
+**Grading** (presentation outline, sums to 100%):
+
+| Weight | Criterion | What scores |
+|---|---|---|
+| 20% | Database Design | complete ERD, 1NF→3NF, keys/constraints, schema matching ERD, no redundancy, sample `CREATE TABLE` |
+| 25% | Security | user roles + correct privileges, `GRANT`/`REVOKE`, authn/authz per role, prepared statements, security testing performed |
+| 15% | Advanced SQL | subqueries, views, stored procedures, triggers, **functions** — real uses in the system, not toy examples |
+| 15% | Transaction Management | commit/rollback, concurrency control, isolation level chosen **and justified**, dirty/phantom read demo |
+| 10% | Indexing & Optimization | index list, before/after timing, `EXPLAIN`, justification of each index |
+| 15% | Presentation & Peer Feedback | clear delivery + evidence feedback was received and integrated |
+
+### The reframe that drives this plan
+
+85% of the grade is the database (20 design + 25 security + 15 advanced SQL + 15 transactions + 10 indexing). The Next.js app is the vehicle that makes the DB artifacts demoable.
+Build order therefore follows the rubric, not the feature list: **schema → roles/grants → advanced SQL objects → transactions → indexes → app screens → slides.**
+A polished shop with a thin schema scores poorly. A plain UI over a well-normalized schema with procedures, triggers, indexes and a scripted demo scores well.
+
+## 2. Scope decisions
+
+All of the below are **Lead-approved rulings** (Q1–Q31, dated 2026-11-14). Requirements traceability lives in `docs/REQUIREMENTS.md`.
+
+**In scope (v1)**
+- 3 application roles: `customer`, `farmer`, `admin`. A farmer belongs to one or more farms through `farm_members`.
+- **Multi-farm marketplace.** A farmer supplies products as a farm; a farmer only sees the farms they are a member of; the admin sees every farm.
+- **Mixed carts, one order, N farm legs.** A cart may contain products from several farms. Checkout produces one `orders` row plus one `seller_orders` (leg) row per farm. Status, slot, fee and payment all live on the leg.
+- **Cart in the database** (`cart`, `cart_items`). Add-to-cart requires login. Stock is not reserved by the cart.
+- **Stock is decremented at checkout**, inside the transaction. Rejection or customer cancellation returns it.
+- **Customer may cancel their own leg while it is `pending`.**
+- **Open farmer self-registration**: registering as a farmer creates user + farm + membership in one transaction. The `admin` role is seed-only and cannot be chosen in the UI.
+- Payment recorded only, per leg (method, amount, status). Cash on delivery. No gateway.
+- Scheduling = per-farm slot windows with a fee; the fee is snapshotted onto the leg at checkout.
+- Seven statuses on a leg: `pending, confirmed, preparing, ready, delivered, rejected, cancelled`. `ready` is labelled "Ready for Pickup" or "Ready for Delivery" by fulfillment type.
+- Products are retired, never deleted (`is_active`).
+- No stored aggregates: leg and order totals are computed from `order_items` in views. Only the slot fee is stored (it is a snapshot, not a derived value).
+
+**Explicitly out of scope (say so in the presentation "Future Improvements")**
+Payment gateway, real-time courier tracking or route planning, mobile app, SMS/email notifications, farm verification/approval workflow, returns/refund workflow, product reviews, promos/vouchers, multi-currency, image uploads to a CDN (public URL or `/public` files), analytics beyond F10 reports, public deployment or CI.
+
+**Cut list to name out loud if time runs short:** slot capacity limits, F10 charts (tables + totals satisfy "reports"), password reset flow, product search (category filter is enough), abandoned-cart cleanup. Do **not** cut anything in the rubric table — that is where the points are.
+
+## 3. Remaining assumptions
+
+1. Deadline / defense date is unknown by instruction. All durations below are relative; the order of work does not change without a date.
+2. Peer-feedback evidence starts from a dated log created now (Q14); earlier checkpoint records, if any, get appended.
+3. Demo runs on one laptop, local MySQL, seeded data — not a public deployment.
+4. The proponent team of three owns every stream; no external contributors.
+
+## 4. Data model (14 tables — `docs/ERD.md` is the physical model)
+
+`docs/ERD.md` is the single source of truth for the schema: Mermaid ERD, per-table columns/types/keys/constraints, cardinality, indexes, normalization notes and the invariant-to-enforcement map. `01_schema.sql` must match it exactly; nothing is defined here first.
+
+| Area | Tables |
+|---|---|
+| Identity and access | `users`, `farms`, `farm_members` |
+| Catalog | `categories`, `products`, `pickup_slots` |
+| Cart | `cart`, `cart_items` |
+| Ordering | `orders`, `seller_orders`, `order_items`, `payments` |
+| Evidence | `order_status_history`, `audit_log` |
+
+Constraint list, normalization narrative (1NF → 3NF with schema-specific examples) and the invariant-to-enforcement map live in `docs/ERD.md` §5–§6 — present those, do not restate them here.
+
+## 5. Architecture
+
+- Next.js (App Router) frontend + Route Handlers as the API. Server Components read through the DB layer.
+- MySQL 8. `mysql2` connection pool with bound parameters only.
+- **Schema lives as numbered plain-SQL files**: `db/01_schema.sql`, `db/02_views.sql`, `db/03_functions.sql`, `db/04_procedures.sql`, `db/05_triggers.sql`, `db/06_indexes.sql`, `db/07_grants.sql`, `db/08_seed.sql`. The grader must see `CREATE TABLE`, `CREATE VIEW`, `CREATE PROCEDURE`, `CREATE TRIGGER`, `GRANT`.
+- **TypeORM is dropped** (Q15). It was named in the proposal's resource list, so this is a deviation and must be stated in the deck: an ORM's generated DDL hides exactly the artifacts 85% of the rubric asks for. See §11.
+- One `db:setup` npm script runs the SQL files in order against a fresh database. This is also the defense-day reset.
+- **Writes go through procedures, not table DML.** The app principal gets `SELECT` on `orders`, `seller_orders`, `order_items`, `payments`, `order_status_history` and `audit_log`, and may only mutate them via `EXECUTE` on the procedures (Q25). A partial order or a forged status row is then not expressible at the application layer — it is a grant, not a coding habit.
+- Reads use the app principal; reports use a `SELECT`-only principal over views; the schema/seed/benchmarks use a third, privileged principal that is also the `DEFINER` of every view, procedure and trigger. `bcryptjs` (pure JS) over native `bcrypt`, to avoid a node-gyp toolchain on the demo laptop.
+
+
+
+## 6. Milestones
+
+Order is dependency-driven and rubric-weighted. Durations are estimates for 3 people; re-plan once the defense date is known.
+
+**M1 — ERD + schema + seed** (blocker for everything; ~1 day)
+Draw the ERD first, then `01_schema.sql` to match it exactly. Seed: 10 farms with 40 products each (~400 products, so the catalog index is measurable), ~5k customers, ~20k orders, ~30k legs, ~60k order_items, 30 days of slots per farm (both types, so `slot_id NOT NULL` never blocks a sale), varied dates/statuses.
+Done when: `db:setup` on an empty DB succeeds; ERD has every table, PK, FK and cardinality; a row count query shows the seed volume.
+
+**M2 — Auth, roles, grants** (~1–2 days) — rubric Security 25%
+- Register/login with `bcrypt` (cost 10), signed httpOnly session cookie (`jose`), `requireRole()` on every protected handler. Farmer registration creates user + farm + membership in one transaction; `admin` is seed-only.
+- MySQL users: `agrifresh_app` (operational: `SELECT` on app tables + `EXECUTE` on procedures; **no** `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, and no write grant on `order_status_history`/`audit_log` — Q25), `agrifresh_admin` (privileged: full DDL/DML for setup, seed and benchmarks, and `DEFINER` of every view, procedure and trigger), `agrifresh_ro` (SELECT on reporting views only). `07_grants.sql` holds the `GRANT`/`REVOKE`s, including the deliberate `REVOKE INSERT, UPDATE, DELETE ON orders FROM agrifresh_app` and the `EXECUTE` grants that replace them.
+- Farm scoping is app-level (`WHERE farm_id IN (SELECT farm_id FROM farm_members WHERE user_id = ?)`) because MySQL grants are table-level only. Say this out loud at the defense: two layers, not one.
+- All queries parameterised; one documented injection test (send `' OR 1=1 --` in login and in the catalog category filter, capture "rejected" evidence). Product search is out of scope — the category filter is the injectable input to demo (plan §2).
+Done when: a customer account performing an admin action is refused at both app and DB layer; the injection test is captured as a screenshot/log.
+
+**M3 — Catalog, cart, checkout (F2, F3, F4)** (~2–3 days)
+Catalog with category filter and server-side pagination at 24 per page (D-7); DB cart with qty limits; checkout validates fulfilment, address and slot ids at the handler, then calls `sp_place_order` — re-pricing, farm grouping and stock checks happen inside the procedure (Q20).
+Done when: a mixed-farm cart produces one order with the right number of legs and totals reconcile to the cent.
+
+**M4 — Order transaction + concurrency** (~1–2 days) — rubric Transactions 15%
+- `sp_place_order(customer_id, fulfillment, address, slots JSON, actor_id, OUT order_id)`: `START TRANSACTION`, read the cart for the customer (`FOR UPDATE` on `cart`, then `cart_items JOIN products ... ORDER BY product_id`), group lines by farm into one leg per farm, validate stock and that each slot belongs to that farm with a matching type, insert `orders` + N `seller_orders` + items + N payments, decrement stock, snapshot the slot fee, clear the cart, `COMMIT`; `EXIT HANDLER` → `ROLLBACK`.
+  The cart and its prices are read **inside** the procedure, never passed from the client (Q20), so no quantity or price crosses the trust boundary.
+- `sp_advance_leg(leg_id, to_status, actor_id, actor_role)` owns the transition graph, returns stock on `rejected`/`cancelled`, and sets payment state. A customer cancellation is a transition, not a separate procedure.
+
+- Documented isolation level: InnoDB default `REPEATABLE READ`. Justify it (consistent reads for reporting; gap locks stop the oversell race) and demonstrate: (a) dirty read prevented, (b) non-repeatable read avoided under REPEATABLE READ but visible under `READ COMMITTED`, (c) oversell attempt by two sessions on the last unit → second one rolls back.
+Done when: two concurrent sessions on stock=1 produce exactly one leg; the rollback path is captured with the stock count and row counts unchanged.
+
+**M5 — Leg management + history + audit** (F5, F9) (~2 days)
+Farmer queue scoped to their farms (admin sees all), confirm/reject, transitions Pending→Confirmed→Preparing→Ready→Delivered plus Rejected/Cancelled, customer cancel while Pending, stock returned on Rejected/Cancelled, every change logged to `order_status_history`.
+Triggers: `trg_items_farm_match` (item's product farm must equal the leg's farm → `SIGNAL`), `trg_order_status_audit` (writes `audit_log`).
+Done when: illegal transitions are refused; a cross-farm item insert is rejected; audit rows appear without the app writing them.
+
+**M6 — Reports, views, subqueries, functions** (F10) (~2 days) — rubric Advanced SQL 15%
+- Views: `v_leg_summary` (leg total = Σ line_total + fee), `v_order_summary` (rolls legs up for the customer), `v_product_stock_alert`, `v_sales_by_day`.
+- Function: `fn_leg_total(seller_order_id)` and `fn_farm_revenue(farm_id, from, to)`; used by the reports.
+- Subqueries: customers inactive 30+ days; products never ordered; best seller per farm.
+- Ships the `EXPLAIN` benchmarks M7 needs.
+Done when: each of the five advanced-SQL features has at least one live screen or report using it, and each is demonstrable in under 30 seconds.
+
+**M7 — Indexing + before/after measurement** (~1 day) — rubric Indexing 10%
+Candidate indexes: `seller_orders(farm_id, status, created_at)`, `orders(customer_id, created_at)`, `order_items(product_id)`, `order_status_history(seller_order_id, changed_at)`, `audit_log(created_at)`, `farm_members(user_id)`, `pickup_slots(farm_id, is_active, slot_date)`, `products(is_active, farm_id)`, `products(category_id)` (Q28, structural). No separate `seller_orders(order_id)` index — `UQ(order_id, farm_id)` already serves that prefix.
+Measure before/after only on the high-volume ones (20k–60k rows). `farm_members` and `pickup_slots` are small: justify those by `EXPLAIN` plan shape (`ALL` → `ref`/`range`), not by timing — an unmeasured "faster" claim is what the rubric penalises. `products` at ≈400 rows sits in between: measure it, but state the row count so the delta is not oversold.
+Done when: the before/after table is filled with real numbers from the seeded dataset (not guesses).
+
+**M8 — Presentation assets** (~1–2 days) — rubric Presentation 15%
+Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/procedure/trigger excerpts; EXPLAIN screenshots; 5-minute demo script (login → mixed-farm checkout transaction → farmer confirms one leg → report → injection attempt); peer-feedback log with "feedback → change → effect" rows; recorded video backup of the transaction/concurrency demo (live two-session demos fail under pressure).
+
+## 7. Verification map
+
+| Rubric | Evidence to produce |
+|---|---|
+| DB Design 20% | ERD file, `01_schema.sql`, normalization notes per form, constraint list |
+| Security 25% | `07_grants.sql`, role matrix (3 app roles → 3 DB principals), injection test capture, bcrypt hash sample, audit_log rows, farm-scoping demo |
+| Advanced SQL 15% | one screen/report per feature + the SQL text for each |
+| Transactions 15% | commit/rollback capture, concurrency capture (two sessions), isolation-level justification paragraph |
+| Indexing 10% | `EXPLAIN ANALYZE` before/after table with timings |
+| Presentation 15% | slides, demo script, dated feedback log |
+
+**PASSED** = the evidence exists and was run. Nothing in this plan is verified yet; there is no code.
+
+## 8. Risks
+
+1. **No defense date given** (by instruction). Effort estimates stay relative.
+2. **Schema/app drift.** Hand-edits outside `db/*.sql` would break the "schema matches ERD" claim. Mitigated by SQL-file ownership and a single `db:setup` path.
+3. **Concurrency demo dies on stage.** Mitigate with the recorded backup.
+4. **Scope creep toward a pretty storefront** — costs points that live in the DB.
+5. **Per-leg multiplicity.** Mixed orders mean N statuses, N payments and N slots per checkout: more code than a single-order design. Watch the demo run time.
+6. **TypeORM removal is a deviation** from the proposal's resource list — needs a stated justification at Q&A, ideally cleared with the instructor first.
+7. **Open farmer self-registration** lets any visitor list products. Acceptable for a demo; say so, and keep `farms.is_active` as the kill switch.
+8. **Real customer data.** Demo uses synthetic seed data only; `.env` and dump files stay out of the repo. (If real personal data is ever collected, PH Data Privacy Act — RA 10173 — obligations apply; a class project should avoid it entirely.)
+
+## 9. Open decisions
+
+1. Defense/presentation date and checkpoint schedule (currently not supplied by instruction).
+2. Workstream ownership (proposed split in §10 Q19) — pending team confirmation, no design impact.
+3. Application-flow open questions **OQ-1** (reject after confirm), **OQ-3** (refund reachability) and **OQ-4** (`users.phone` nullability) — details in `APP-FLOWS.md` §14. None blocks M1; OQ-1 and OQ-3 need a ruling before M4 and before the deck is built.
+
+## 10. Lead decisions (Q1–Q31, 2026-11-14)
+
+| Q | Decision |
+|---|---|
+| Q1 | `farms` + `farm_members`; farmer scoping via membership, not `farmer_id` on products |
+| Q2 | Mixed carts allowed; one order → N `seller_orders` legs |
+| Q2b | Payment and slot attach to the leg |
+| Q3 | Open farmer self-registration (user + farm + membership in one transaction); `admin` seed-only |
+| Q4 | Slots belong to a farm |
+| Q5 | Fee per slot, snapshotted onto the leg |
+| Q6 | Cart stored in the database; add-to-cart requires login |
+| Q7 | Farmer reports scoped to their farms; admin sees all |
+| Q8 | Seven statuses; `ready` relabelled by fulfillment type |
+| Q9 | Stock decremented at checkout; returned on reject/cancel |
+| Q10 | Soft delete products via `is_active` |
+| Q11 | Customer may cancel own leg while `pending` |
+| Q12 | PHP; `DECIMAL(10,2)` everywhere |
+| Q13 | Free-text `unit` on products |
+| Q14 | Dated peer-feedback log starts now |
+| Q15 | TypeORM dropped; mysql2 + hand-written SQL |
+| Q16 | `categories` kept. Not in the proposal, but it is a lookup table: without it the category string would repeat on every product row. Presented as a design choice with a 3NF justification, not as a requirement |
+| Q17 | The TypeORM deviation is accepted — the instructor does not require it in the build |
+| Q18 | Totals are computed in views, not stored. No `subtotal`/`total` columns on `seller_orders` or `orders`; the only stored money values are `order_items.unit_price_at_sale` and `seller_orders.fee` (both snapshots, neither derivable) |
+| Q19 | Workstream split (proposed, pending team confirmation): **A = database** (ERD, `db/*.sql`, procedures, triggers, indexes, benchmarks — critical path), **B = application** (Next.js, auth, catalog, cart, checkout, farmer/admin screens), **C = data + evidence** (seed, demo scripts, ERD diagrams, deck, feedback log, cold-start test) |
+| Q20 | `sp_place_order` takes `slots JSON` (one `{farmId, slotId}` per farm), not a single `slot_id` — the plan's original signature could not satisfy FR-49 for a mixed cart. The procedure also reads the cart and its prices from the DB instead of accepting them from the client |
+| Q21 | `payments.amount` dropped. Payment records method, status and `paid_at` only; the amount is derived from the leg total. Keeps Q18's "two stored money values" true |
+| Q22 | `seller_orders.slot_id` and `.fee` are `NOT NULL`. Every leg must carry a schedulable slot; consequence: a farm with no active future slot cannot sell, so seed always rolls slots 30 days forward |
+| Q23 | Report revenue basis: legs not in (`rejected`, `cancelled`), dated on `seller_orders.created_at`, with the basis labelled on screen. A freshly placed order must appear in the demo report, and rejected legs must not inflate sales |
+| Q24 | BR-24 promoted to a decision: a leg becomes `paid` on `delivered`; `paid` becomes `refunded` if the leg is cancelled or rejected. Unpaid legs stay `unpaid` |
+| Q25 | Principal mapping adopted: app principal reads operational tables but may only write them via `EXECUTE` on procedures; a `SELECT`-only principal serves reports through views; a privileged principal owns setup/seed/benchmarks and is `DEFINER` of every view, procedure and trigger. "No partial order" becomes a grant, not a coding habit |
+| Q26 | Remaining architect refinements adopted as a bundle: `line_total` VIRTUAL (not STORED), trigger writes `order_status_history` **and** `audit_log`, drop the redundant `seller_orders(order_id)` index (`UQ(order_id, farm_id)` covers the prefix), add `order_status_history(seller_order_id, changed_at)` and `pickup_slots(farm_id, is_active, slot_date)`, delivery-address `CHECK`, `bcryptjs` over native `bcrypt`, seed raised to ~400 products so the catalog index is measurable |
+| Q27 | `pickup_slots` gains `UNIQUE (farm_id, slot_date, start_time, type)` — duplicate slot windows are impossible |
+| Q28 | `products` gains `INDEX (category_id)` for the category filter and per-category reports. Structural index: no timing claim |
+| Q29 | `farms.address` and `farms.phone` are `NOT NULL` — farmer registration must collect both |
+| Q30 | Interface design approved as one bundle (D-1…D-8): auto-select each farm's earliest matching slot; no fulfilment pre-selected; palette approved with contrast to be verified in build; S15 audit screen included as a demonstration surface; advanced-SQL panels as tabs on the reports screen; order reference `ORD-000123` display-only (no column); catalog page size 24; **no** print stylesheet. Screens, routes and copy live in `docs/DESIGN.md`; `/staff/*` replaces the earlier `/farmer` + `/admin` split, and there is no product detail page and no dashboard |
+| Q31 | `order_status_history` starts at the **first transition**: a newly placed `pending` leg has no history row, and no AFTER INSERT trigger is added. The interface renders the "Placed" entry from `seller_orders.created_at`. Keeps one trigger on one event (UPDATE) and leaves `from_status NOT NULL` honest |
+
+## 11. Deviations from the proposal
+
+State these at the defense rather than letting a grader find them:
+
+1. **TypeORM removed** (Q15). Proposal lists it as a resource; the rubric requires visible SQL artifacts.
+2. **Multi-farm + per-farm legs** (Q1, Q2). The proposal's description reads as one farm; its problem statement reads as a marketplace (evidence in `REQUIREMENTS.md` C-7).
+3. **Total includes a slot fee** (Q5). P:49 defines the total as products × quantities only.
+4. **`categories` table** — no source in either document. Kept as a lookup table (Q16); justify it as 3NF, not as a feature.
+5. **Statuses `rejected`/`cancelled` and a customer-cancel path** — P:53 says "such as", so this extends rather than contradicts, but it is an addition.
+6. **Seed volumes** (5k customers / 20k orders) are invented to make index benchmarks meaningful; they are a benchmark requirement, not a business requirement.
+
+Requirements traceability: see `docs/REQUIREMENTS.md` (75 numbered FRs, 9 rubric-forced NFRs, 27 business rules, acceptance criteria per FR). The application architecture, HTTP contract and leg state machine are in `docs/ARCHITECTURE.md`, `docs/API-SPEC.md` and `docs/APP-FLOWS.md`.
+
