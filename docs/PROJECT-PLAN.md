@@ -108,7 +108,7 @@ Order is dependency-driven and rubric-weighted. Durations are estimates for 3 pe
 Draw the ERD first, then `01_schema.sql` to match it exactly. Seed: 10 farms with 40 products each (~400 products, so the catalog index is measurable), ~5k customers, ~20k orders, ~30k legs, ~60k order_items, 30 days of slots per farm (both types, so `slot_id NOT NULL` never blocks a sale), varied dates/statuses.
 Done when: `db:setup` on an empty DB succeeds; ERD has every table, PK, FK and cardinality; a row count query shows the seed volume.
 
-**Status: implemented 2026-11-15 — PASSED.** `npm run db:setup` on an empty DB: 14 tables, 266,263 rows (users 5,011 · farms 10 · categories 6 · products 400 · pickup_slots 4,220 · orders 20,000 · seller_orders 30,000 · order_items 60,000 · payments 30,000 · order_status_history 116,594), identical across repeated runs. Constraint probes verified per `ERD.md` §6; `audit_log` intentionally empty until the M5 trigger.
+**Status: implemented 2026-11-15 — PASSED.** `npm run db:setup` on an empty DB: 14 tables, 266,264 rows (users 5,011 · farms 10 · categories 6 · products 400 · pickup_slots 4,220 · orders 20,000 · seller_orders 30,000 · order_items 60,000 · payments 30,000 · order_status_history 116,595), identical across repeated runs. Constraint probes verified per `ERD.md` §6; `audit_log` intentionally empty until the M5 trigger.
 
 **M2 — Auth, roles, grants** (~1–2 days) — rubric Security 25%
 - Register/login with `bcrypt` (cost 10), signed httpOnly session cookie (`jose`), `requireRole()` on every protected handler. Farmer registration creates user + farm + membership in one transaction; `admin` is seed-only.

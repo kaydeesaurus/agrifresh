@@ -149,12 +149,14 @@ CREATE TEMPORARY TABLE tmp_orders (
   created_at DATETIME NOT NULL,
   delivery_address VARCHAR(255) NULL
 );
+-- created_at is clamped to NOW(): an order placed "today" must not carry a time later than
+-- the seed run, or it predates its own history and outlives its updated_at.
 INSERT INTO tmp_orders (id, customer_id, fulfillment, created_at, delivery_address)
 SELECT n,
        12 + ((n * 7919) % 5000),
        IF(n % 3 = 0, 'pickup', 'delivery'),
-       TIMESTAMP(CURDATE() - INTERVAL ((n * 97) % 180) DAY,
-                 SEC_TO_TIME(21600 + (n * 331) % 64800)),
+       LEAST(TIMESTAMP(CURDATE() - INTERVAL ((n * 97) % 179) DAY,
+                       SEC_TO_TIME(21600 + (n * 331) % 64800)), NOW()),
        IF(n % 3 = 0, NULL,
           CONCAT('Brgy. ', LPAD(((n * 13) % 100) + 1, 2, '0'), ', ',
                  ELT(1 + (n % 5), 'Tacloban City', 'Palo', 'Tanauan', 'Dagami', 'Carigara'),
@@ -180,15 +182,16 @@ INSERT INTO tmp_leg_rows (leg_id, order_id, farm_id, created_at, fulfillment)
 SELECT 20000 + (o.id / 2), o.id, ((((o.id * 7) % 10) + 1) % 10) + 1, o.created_at, o.fulfillment
 FROM tmp_orders o WHERE o.id % 2 = 0;
 
--- Same-day slot only for the leg placed 1-3 days ago (the statuses below are still live);
--- older legs take the next day, so a slot never opens before its order and a delivered leg
--- (+2 days) never collects after its window. Today's leg gets tomorrow.
+-- The live legs (age < 4, statuses below) are booked 2-4 days out, spread so no single
+-- window takes the whole set; older ones collected the day after ordering. So no slot opens
+-- before its order, no live leg misses its window, and no delivered leg (+2 days) collects
+-- after it.
 CREATE TEMPORARY TABLE tmp_legs AS
 SELECT b.leg_id AS id, b.order_id, b.farm_id, b.created_at,
        ((b.farm_id - 1) * 211
         + 180 - DATEDIFF(CURDATE(), DATE(b.created_at))
-        + CASE DATEDIFF(CURDATE(), DATE(b.created_at))
-            WHEN 2 THEN 2 WHEN 3 THEN 3 ELSE 1 END) * 2
+        + IF(DATEDIFF(CURDATE(), DATE(b.created_at)) < 4,
+             DATEDIFF(CURDATE(), DATE(b.created_at)) + 2 + (b.leg_id % 3), 1)) * 2
         + IF(b.fulfillment = 'delivery', 1, 2) AS slot_id,
        CASE
          WHEN DATEDIFF(CURDATE(), DATE(b.created_at)) < 4
@@ -204,8 +207,7 @@ ALTER TABLE tmp_legs ADD PRIMARY KEY (id);
 -- Fee is the slot's fee snapshotted onto the leg (Q5, BR-16), set in the insert: a later
 -- UPDATE would fire ON UPDATE CURRENT_TIMESTAMP and overwrite the seeded updated_at.
 INSERT INTO seller_orders (id, order_id, farm_id, status, slot_id, fee, created_at, updated_at)
-SELECT l.id, l.order_id, l.farm_id, l.status, l.slot_id, ps.fee, l.created_at,
-       IF(l.status = 'delivered', l.created_at + INTERVAL 2 DAY, l.created_at)
+SELECT l.id, l.order_id, l.farm_id, l.status, l.slot_id, ps.fee, l.created_at, l.created_at
 FROM tmp_legs l JOIN pickup_slots ps ON ps.id = l.slot_id;
 
 -- 6. Order items: 2 per leg = 60,000, always from the leg's own farm (BR-08) -------
@@ -259,6 +261,14 @@ INSERT INTO order_status_history (seller_order_id, from_status, to_status, chang
 SELECT l.id, 'pending', 'cancelled', o.customer_id, LEAST(l.created_at + INTERVAL 12 HOUR, NOW())
 FROM tmp_legs l JOIN orders o ON o.id = l.order_id
 WHERE l.status = 'cancelled';
+
+-- "Last changed" is whatever the history says. Explicit assignment overrides ON UPDATE
+-- CURRENT_TIMESTAMP, which would otherwise write the seed's clock instead.
+UPDATE seller_orders so
+  JOIN (SELECT seller_order_id, MAX(changed_at) AS mx
+        FROM order_status_history GROUP BY seller_order_id) h
+    ON h.seller_order_id = so.id
+SET so.updated_at = h.mx;
 
 -- 9. A few live carts for the demo customers --------------------------------------
 INSERT INTO cart (id, customer_id, created_at, updated_at) VALUES
