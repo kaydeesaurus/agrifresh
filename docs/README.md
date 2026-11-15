@@ -1,8 +1,8 @@
 # AgriFresh — Documentation Index
 
 **Project:** AgriFresh — web-based farm-produce ordering system (IT 313, Eastern Visayas State University).
-**Stage:** design only. No schema, application code, seed data or evidence exists in this repository (verified 2026-11-14). Status claims in these documents mean "designed and approved for build", never "implemented".
-**Date of this revision:** 2026-11-14.
+**Stage:** M1 implemented — `db/01_schema.sql`, `db/08_seed.sql` and the setup runner exist and have been run locally (`npm run db:setup`, 14 tables, 266,263 rows). No application code, views, procedures, triggers or grants yet; no rubric evidence captured outside M1. Status claims in these documents mean "designed and approved for build" until a milestone's evidence is recorded in `PROJECT-PLAN.md` §6.
+**Date of this revision:** 2026-11-15.
 
 This index is the entry point. Read it before editing any document.
 
@@ -13,7 +13,7 @@ This index is the entry point. Read it before editing any document.
 Facts are settled in this order. A lower-ranked document never overrides a higher-ranked one.
 
 1. System/safety instructions and the Lead's written rulings.
-2. **Lead rulings Q1–Q31** — `PROJECT-PLAN.md` §10. Binding.
+2. **Lead rulings Q1–Q33** — `PROJECT-PLAN.md` §10. Binding.
 3. **`REQUIREMENTS.md`** — requirement IDs, labels and acceptance criteria.
 4. **`ERD.md`** — the physical data model. Normative for the schema.
 5. The remaining design documents (architecture, API, flows, design, conventions), which must not contradict 1–4.
@@ -29,7 +29,7 @@ Where a document cannot be reconciled with a higher-ranked one, the document is 
 |---|---|---|---|
 | [`REQUIREMENTS.md`](REQUIREMENTS.md) | What must the system do? 75 FRs, 9 rubric-forced NFRs, 27 business rules, constraints, conflicts, gaps | Binding | Authored, traced to sources |
 | [`ERD.md`](ERD.md) | What is the schema? 14 tables, keys, constraints, indexes, 1NF→3NF, invariant map | Normative for schema | Authored; `01_schema.sql` not yet written |
-| [`PROJECT-PLAN.md`](PROJECT-PLAN.md) | How is it built and graded? Rubric reframe, scope, milestones M1–M8, risks, rulings Q1–Q31, deviations | Binding for plan and rulings | Authored; no milestone started |
+| [`PROJECT-PLAN.md`](PROJECT-PLAN.md) | How is it built and graded? Rubric reframe, scope, milestones M1–M8, risks, rulings Q1–Q33, deviations | Binding for plan and rulings | Authored; no milestone started |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How is the system structured? Components, layers, principals, trust boundaries, transaction design, advanced-SQL inventory | Design; derives from 2–4 | Authored (design only) |
 | [`API-SPEC.md`](API-SPEC.md) | What is the HTTP contract? Proposed route handlers, roles, errors, FR traceability | **Proposed** — names may change without changing requirements | Authored (design only) |
 | [`APP-FLOWS.md`](APP-FLOWS.md) | How do users and legs move through the system? Journeys, leg state machine, checkout sequence, payment lifecycle | Design; derives from 2–4 | Authored (design only) |
@@ -87,7 +87,7 @@ Adding detail is allowed; contradicting the owner is not.
 | Functional requirements | 75 (34 documented, 31 derived, 10 decisions) | `REQUIREMENTS.md` §10 |
 | Rubric-forced NFRs | 9 (`NFR-01`–`09`); 7 further NFRs are proposed, not required | `REQUIREMENTS.md` §4 |
 | Business rules | 27 (`BR-01`–`27`) | `REQUIREMENTS.md` §5 |
-| Lead rulings | 31 (`Q1`–`Q31`) | `PROJECT-PLAN.md` §10 |
+| Lead rulings | 33 (`Q1`–`Q33`) | `PROJECT-PLAN.md` §10 |
 | Milestones | M1–M8, rubric-weighted | `PROJECT-PLAN.md` §6 |
 | Rubric weights | DB 20, Security 25, Advanced SQL 15, Transactions 15, Indexing 10, Presentation 15 | O:92–206 |
 | Implementation evidence | **None** | — |
@@ -103,6 +103,9 @@ Adding detail is allowed; contradicting the owner is not.
 | 2026-11-14 | Authored `DESIGN.md` and recorded Q30 (D-1…D-8). `APP-FLOWS.md` §2 route map aligned to it: `/staff/*` replaces `/farmer` + `/admin`, product detail and dashboard pages removed. Ruling range widened to Q1–Q30. |
 | 2026-11-14 | Recorded Q31 (OI-7 accepted): status history starts at the first transition; no AFTER INSERT trigger. `01_schema.sql` is now unblocked. Ranges widened to Q1–Q31. |
 | 2026-11-14 | Consistency pass: aligned `API-SPEC.md` catalog pagination with D-7 and the order reference with D-6 (OQ-2 resolved); added Q27–Q31 to `ERD.md` §7; corrected the staff post-login landing, checkout `CALL` signature and no-product-detail return path in `APP-FLOWS.md` (no dashboard, Q30); deferred checkout re-pricing to `sp_place_order` in `PROJECT-PLAN.md` M3 (Q20) and cross-referenced the flow open questions in plan §9; widened the remaining stale ruling ranges and clarified page-level authorisation and principal-mapping wording (`ARCHITECTURE.md`, `REQUIREMENTS.md` §6); aligned FR-69 with Q25's three access-path principals and `FORBIDDEN`/`NOT_FOUND` with the farm-scope 404 rule; flagged the missing view-only path for R3 in `ARCHITECTURE.md` §8; logged the DESIGN refund-copy conflict in `DESIGN.md` §16 pending a Lead ruling. |
+| 2026-11-15 | Consistency pass (evidence: `DESIGN.md` S5/S7/S9 arithmetic; `ARCHITECTURE.md` §8 gap note; Q25 view-only reporting principal). Corrected the S9 leg total ₱155.00 → ₱185.00 and the matching "Mark delivered" copy in §9 (items ₱155.00 + fee ₱30.00; the figure quoted as `v_leg_summary` was the item subtotal, contradicting Q18/BR-17). Named `v_product_popularity` (**Proposed**) to close the standing R3 gap: added to `ARCHITECTURE.md` §8 inventory and `PROJECT-PLAN.md` M6, and cited in `API-SPEC.md` R3. No requirement, ruling, schema or scope change. |
+| 2026-11-15 | Recorded Q32 (reject allowed from `confirmed`, not from `preparing`/`ready`) and Q33 (`refunded` dropped; payment is `unpaid`\|`paid`). Updated the leg graph and guards (`APP-FLOWS.md` §8.1, §8.2, §12, §14), the `payments` enum and OI-8 (`ERD.md` §2.12, §6, §7, §8), BR-24/BR-25 (`REQUIREMENTS.md`), the transition table and OQ rows (`API-SPEC.md`), and the payment chip plus reject copy (`DESIGN.md`). Ranges widened to Q1–Q33. |
+| 2026-11-15 | **M1 implemented**: `db/01_schema.sql` (14 tables), `db/08_seed.sql`, `scripts/db-setup.mjs`, `npm run db:setup` / `db:counts` (266,263 rows, 16 s). Four seed defects found in review and fixed before the data was treated as evidence: the fee back-fill no longer bumps `updated_at`, `paid_at` now matches the delivery timestamp, expired slots are `is_active = 0`, and accounts predate their orders. Stage line and plan §6 M1 status updated. |
 
 ---
 

@@ -174,7 +174,7 @@ Order ORD-000123                      Placed 14 Nov 2026 · 2 legs · ₱285.00
 ✔ Order placed. Nothing is sent by email or SMS — check this page for updates.
 
 ┌ Sta. Rosa Farm ─────────────────────────────────────────────────────────────┐
-│ 2 items · ₱155.00 · Delivery · Mon 17 Nov 08:00–10:00 · Fee ₱30.00           │
+│ Items ₱155.00 · Delivery · Mon 17 Nov 08:00–10:00 · Fee ₱30.00                │
 │ ✔Placed ─ ✔Confirmed ─ ○Preparing ─ ○Ready ─ ○Delivered                      │
 │ Payment: Unpaid — cash on delivery                                           │
 │ 14 Nov 09:12  Placed     14 Nov 10:02  Confirmed by Sta. Rosa Farm           │
@@ -206,14 +206,15 @@ Item                    Qty      Price      Total
 Tomatoes                 2     ₱65.00    ₱130.00
 Kangkong                 1     ₱25.00     ₱25.00
 Slot fee                                   ₱30.00
-Leg total                                 ₱155.00     ← v_leg_summary
+Leg total                                 ₱185.00     ← v_leg_summary
 Payment  COD · Unpaid
 ─────────────────────────────────────────────────────────────────────────────
 Timeline  14 Nov 09:12 Placed · (no status changes yet)
 [ Reject ]                                              [ Confirm ]
 ```
 
-- Exactly one primary action per status; Reject is outline-danger. The delivered action names the money: "Mark delivered — collect ₱155.00 (cash on delivery)".
+- Exactly one primary action per status; Reject is outline-danger. The delivered action names the money: "Mark delivered — collect ₱185.00 (cash on delivery)".
+- The S9 fixture is the Sta. Rosa leg of S7: ₱155.00 of items + ₱30.00 slot fee = ₱185.00 leg total; the whole order totals ₱285.00 (S5). A leg total is always Σ line totals + fee (Q18, BR-17) — never the item subtotal alone.
 - Admin variant adds a Farm column on S8 and a farm line here. A farmer opening another farm's leg gets **404, not 403** (FR-33).
 - No rejection-reason field: the schema has none and adding one is a schema change (T-6).
 
@@ -233,7 +234,7 @@ Anything not listed is a one-off inline element. No component library beyond thi
 | C6 | Stock badge | in-stock / unavailable | Text + colour, never colour alone |
 | C7 | Money display | — | `₱1,234.56`, tabular numerals, `aria-label` with the full value |
 | C8 | Status chip | 7 statuses; `ready` renders two labels | Icon + text; label from `orders.fulfillment` |
-| C9 | Payment chip | unpaid / paid / refunded | "Unpaid — cash on delivery" |
+| C9 | Payment chip | unpaid / paid | "Unpaid — cash on delivery" |
 | C10 | Leg panel | pending / in progress / terminal / mixed | Groups items, schedule, fee, payment, actions |
 | C11 | Timeline | just placed / with events | Semantic `<ol>`, timestamps in `<time>` |
 | C12 | Slot picker | farm-grouped / single farm / a farm with no slots / selected / cleared | A blocked farm names the reason |
@@ -287,9 +288,9 @@ A refused checkout is the demo's error-handling evidence (FR-74): a styled inlin
 | Slot picker | "Times are the farm's local time." | `DATETIME` is server-local (CN-12) |
 | Payment | "Cash on delivery. Pay the farmer when you receive this leg." | One method (FR-58) |
 | Retire product | "Retire this product? It disappears from the catalog. Existing orders keep their items." | FR-45, FR-47 |
-| Reject leg | "Reject this leg? The items go back to stock and the customer's payment is marked refunded. This cannot be undone." | BR-13, Q24 |
+| Reject leg | "Reject this leg? The items go back to stock and the customer is not charged. This cannot be undone." | BR-13, Q24, Q33 |
 | Cancel leg | "Cancel this leg? The items go back to stock. This cannot be undone." | Q11 |
-| Mark delivered | "Mark delivered — collect ₱155.00 (cash on delivery)." | The money consequence is in the confirm |
+| Mark delivered | "Mark delivered — collect ₱185.00 (cash on delivery)." | The money consequence is in the confirm |
 | Orders page | "This page doesn't update by itself. Reload to see new statuses." | No notification channel exists |
 | Reports footer | "Revenue counts pending, confirmed, preparing, ready and delivered legs, dated when the leg was placed. Rejected and cancelled legs are excluded." | Q23 basis label, required on screen |
 
@@ -420,7 +421,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | # | Item | Owner |
 |---|---|---|
 | OI-7 | ~~History starts at the first transition, timeline synthesises "Placed"~~ | **Resolved** (Q31): accepted by the Lead. `01_schema.sql` is unblocked |
-| OQ-3 | §9 "Reject leg" copy says the payment is marked refunded. Under Q24/BR-24 a leg can only be rejected from `pending`, where payment is `unpaid`, so no refund occurs (`APP-FLOWS.md` OQ-3, §12). Copy is unchanged pending a Lead ruling; do not make the sentence true in code. | Lead |
+| OQ-3 | ~~§9 reject copy promised a refund that never occurred~~ | **Resolved** (Q33): `refunded` removed; the copy now says the customer is not charged. No refund is ever claimed | resolved |
 | G-11 | Target users are never characterised in the sources; §3 personas are assumptions | `REQUIREMENTS.md` §9 |
 | D-3 | Contrast ratios are unmeasured | Build |
 | — | The `/staff` route set replaces the `/farmer` + `/admin` split proposed earlier in `APP-FLOWS.md` §2; that table was corrected in the same pass | corrected |

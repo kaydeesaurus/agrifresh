@@ -173,6 +173,7 @@ stateDiagram-v2
     [*] --> pending: checkout
     pending --> confirmed: farmer / admin confirms
     pending --> rejected: farmer / admin rejects
+    confirmed --> rejected: farmer / admin rejects (Q32)
     pending --> cancelled: customer cancels own leg
     confirmed --> preparing: farmer / admin
     preparing --> ready: farmer / admin
@@ -193,13 +194,14 @@ Guards:
 | Only the listed edges are legal | `pending → delivered`, `delivered → pending`, any transition out of a terminal state is refused | FR-36, BR-01–03 |
 | Every accepted change records old, new, actor, timestamp | Written by trigger, not by the app | FR-37, Q26 |
 | Reject and cancel return quantities to stock | Restoration is inside the same procedure | FR-40, BR-13 |
+| Rejection is allowed from `pending` and `confirmed`, not later | Once packing has started the leg only moves forward | FR-34, Q32 |
 | Legs of one order are independent | One leg can be delivered while another is still `pending` | FR-42, Q2 |
 
 ### 8.2 Farmer flow
 
 1. Queue lists legs for the farmer's farms only, filterable by status; admin sees all (FR-33, FR-39).
 2. Detail shows items, as-ordered prices, fulfillment type, slot, address (delivery), fee, payment status and the history timeline (FR-53, FR-57, FR-37).
-3. Farmer confirms or rejects a pending leg (FR-34) or advances it step by step (FR-35). Illegal attempts surface `ILLEGAL_TRANSITION` as a readable message (FR-36, FR-74).
+3. Farmer confirms or rejects a pending or confirmed leg (FR-34, Q32) or advances it step by step (FR-35). Illegal attempts surface `ILLEGAL_TRANSITION` as a readable message (FR-36, FR-74).
 4. Payment becomes `paid` when the leg is marked `delivered` — cash collected on delivery (BR-24, Q24).
 5. Reports then reflect the leg (AF-8).
 
@@ -249,16 +251,13 @@ Nothing in this table has been run (`PROJECT-PLAN.md` §7).
 
 ```text
 unpaid --(leg → delivered)--> paid
-unpaid --(leg → rejected | cancelled)--> unpaid
-paid   --(leg → cancelled | rejected)--> refunded
 ```
 
 - Payment rows are created with the leg at checkout, one per leg, method `cod` (FR-55, FR-56, Q2b).
 - Only `sp_advance_leg` changes payment state; there is no payment endpoint (BR-24, Q24).
-- `paid_at` is set when cash is collected on delivery and is retained if the state later becomes `refunded` (`ERD.md` OI-8).
-- The `unpaid → refunded` path is intentionally not drawn: an unpaid leg owes nothing to refund (BR-24).
-
-**Why the third edge is currently unreachable:** rejection and cancellation both originate from `pending`, where the payment is still `unpaid`; `paid` is only reached at `delivered`, which is terminal. So `refunded` cannot occur under the approved transition graph. This is a rule gap, not an implementation bug — see OQ-3 below. Do not "fix" it in code without a ruling.
+- `paid_at` is set when cash is collected on delivery and is never cleared. There is no `refunded` state (Q33).
+- A cancelled or rejected leg was never paid, so its payment stays `unpaid` — there is nothing to reverse. Post-delivery returns are out of scope (plan §2).
+- Two states, and no path back from `paid`.
 
 ---
 
@@ -279,13 +278,13 @@ paid   --(leg → cancelled | rejected)--> refunded
 
 ## 14. Open questions raised by this document
 
-These are **not** decisions, unless marked resolved. OQ-1, OQ-3 and OQ-4 need a Lead ruling before the affected work starts.
+These are **not** decisions, unless marked resolved. **OQ-4** needs a Lead ruling before the affected work starts; OQ-1, OQ-2 and OQ-3 are resolved.
 
 | # | Question | Why it matters | Affects |
 |---|---|---|---|
-| OQ-1 | May a farmer reject a leg after confirming it? | The approved graph only shows rejection from `pending`; FR-34 says "confirm or reject" without restricting the moment. If yes, `confirmed → rejected` must be added to `sp_advance_leg`, `APP-FLOWS.md` §8.1 and `API-SPEC.md` L3. | BR-01/02, FR-34/38, M4 |
+| OQ-1 | ~~May a farmer reject a leg after confirming it?~~ | **Resolved** (Q32): yes, from `confirmed`. Not from `preparing` or `ready`. Add the edge to `sp_advance_leg`, §8.1 above and `API-SPEC.md` L3. | BR-01/02, FR-34/38, M4 |
 | OQ-2 | ~~Is the customer-facing order reference the order id, or a separate human-readable code?~~ | **Resolved** (Q30/D-6): the reference is display-only — `ORD-000123` derived from `orders.id`; no stored column and no schema change. | FR-32, `ERD.md` §2.9 |
-| OQ-3 | Should `payments.status = refunded` be reachable at all? | Under the current graph it never is. Options: leave it as a defensive enum value (and stop claiming a refund path), or allow cancellation after `paid`. Requires a ruling; do not decide in code. | BR-24, Q24, `ERD.md` §2.12 |
+| OQ-3 | ~~Should `payments.status = refunded` be reachable at all?~~ | **Resolved** (Q33): removed. Payment is `unpaid` or `paid`; cancel and reject precede payment, so nothing is refunded. Post-delivery returns stay out of scope. | BR-24, Q24, `ERD.md` §2.12 |
 | OQ-4 | `users.phone` is `NOT NULL` (FR-01 lists it) — may the registration form skip it? | Already an open item in `ERD.md` OI-4. If not required, the column must allow NULL. | FR-01, `ERD.md` §2.1 |
 
 ---

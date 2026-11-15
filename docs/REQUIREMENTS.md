@@ -1,6 +1,6 @@
 # AgriFresh — Requirements Baseline
 
-Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q31; those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
+Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
 
 **Source codes:** `P:nn` = line in `_extracted/proposal.md` · `O:nn` = line in `_extracted/outline.md` · `Qn` = Lead ruling, plan §10.
 
@@ -236,8 +236,8 @@ Do not present NFR-10..16 as requirements; defend NFR-01..09.
 | BR-21 | A customer's session reaches only their own cart, orders and legs | O:112–118 | Derived |
 | BR-22 | Registration can create `customer` or `farmer`; `admin` is seed-only | Q3 | Decision |
 | BR-23 | A farmer's account is linked to a farm only through `farm_members` | Q1 | Decision |
-| BR-24 | Payment becomes `paid` when the leg is `delivered` (COD collected); `paid → refunded` if the leg is cancelled or rejected; unpaid legs stay `unpaid` | P:65, Q24 | Decision |
-| BR-25 | A refunded/cancelled leg records its payment state; nothing is silently dropped | P:65 | Proposed |
+| BR-24 | Payment becomes `paid` only when the leg is `delivered` (COD collected). A cancelled or rejected leg was never paid and stays `unpaid`; there is no refund state | P:65, Q24, Q33 | Decision |
+| BR-25 | A cancelled or rejected leg records its payment state; nothing is silently dropped | P:65 | Proposed |
 | BR-26 | Revenue totals include slot fees; product popularity is measured on quantities, not fees | P:73 | Decision |
 | BR-27 | Report revenue counts legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; the basis is labelled on screen | P:73, Q23 | Decision |
 

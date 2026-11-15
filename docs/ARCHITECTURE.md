@@ -199,6 +199,7 @@ Each rubric feature must be used by a live screen or report (FR-71) — not a to
 | `v_order_summary` | view | customer order history roll-up (FR-63) | M6 |
 | `v_product_stock_alert` | view | farmer stock view | M6 |
 | `v_sales_by_day` | view | sales report (FR-65, Q23 basis) | M6 |
+| `v_product_popularity` | view | popular-products report (FR-66, BR-26) — view-only reporting principal cannot read `order_items` (Q25) | M6 |
 | `fn_leg_total(leg_id)` | function | order detail, reports | M6 |
 | `fn_farm_revenue(farm_id, from, to)` | function | farmer/admin reports (FR-68) | M6 |
 | `sp_place_order` | procedure | checkout (FR-27) | M4 |
@@ -209,7 +210,7 @@ Each rubric feature must be used by a live screen or report (FR-71) — not a to
 
 Indexes and their measurement class are owned by `ERD.md` §4; timings are produced in M7.
 
-**Gap to close in M6:** R3 (popular products) reads `order_items`, but `agrifresh_ro` is view-only (Q25). Name and add the reporting view that exposes product quantities before R3 is built; do not widen the reporting principal to base tables.
+**Closed — the view is named in the inventory above:** R3 (popular products) reads `order_items`, but `agrifresh_ro` is view-only (Q25). `v_product_popularity` is the reporting view that exposes per-product quantities, so R3 never needs a base-table grant. The name is **Proposed** — an implementation detail, not a requirement; the binding part is the constraint (view-only reporting principal). Do not widen the reporting principal to base tables.
 
 ---
 

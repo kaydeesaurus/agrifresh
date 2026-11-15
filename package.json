@@ -1,0 +1,14 @@
+{
+  "name": "agrifresh",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.6" },
+  "scripts": {
+    "db:setup": "node --env-file-if-exists=.env scripts/db-setup.mjs",
+    "db:counts": "node --env-file-if-exists=.env scripts/db-setup.mjs --counts"
+  },
+  "dependencies": {
+    "mysql2": "^3.15.3"
+  }
+}

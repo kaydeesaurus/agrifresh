@@ -46,7 +46,7 @@ A polished shop with a thin schema scores poorly. A plain UI over a well-normali
 
 ## 2. Scope decisions
 
-All of the below are **Lead-approved rulings** (Q1–Q31, dated 2026-11-14). Requirements traceability lives in `docs/REQUIREMENTS.md`.
+All of the below are **Lead-approved rulings** (Q1–Q33, dated 2026-11-14). Requirements traceability lives in `docs/REQUIREMENTS.md`.
 
 **In scope (v1)**
 - 3 application roles: `customer`, `farmer`, `admin`. A farmer belongs to one or more farms through `farm_members`.
@@ -108,6 +108,8 @@ Order is dependency-driven and rubric-weighted. Durations are estimates for 3 pe
 Draw the ERD first, then `01_schema.sql` to match it exactly. Seed: 10 farms with 40 products each (~400 products, so the catalog index is measurable), ~5k customers, ~20k orders, ~30k legs, ~60k order_items, 30 days of slots per farm (both types, so `slot_id NOT NULL` never blocks a sale), varied dates/statuses.
 Done when: `db:setup` on an empty DB succeeds; ERD has every table, PK, FK and cardinality; a row count query shows the seed volume.
 
+**Status: implemented 2026-11-15 — PASSED.** `npm run db:setup` on an empty DB: 14 tables, 266,263 rows (users 5,011 · farms 10 · categories 6 · products 400 · pickup_slots 4,220 · orders 20,000 · seller_orders 30,000 · order_items 60,000 · payments 30,000 · order_status_history 116,594), identical across repeated runs. Constraint probes verified per `ERD.md` §6; `audit_log` intentionally empty until the M5 trigger.
+
 **M2 — Auth, roles, grants** (~1–2 days) — rubric Security 25%
 - Register/login with `bcrypt` (cost 10), signed httpOnly session cookie (`jose`), `requireRole()` on every protected handler. Farmer registration creates user + farm + membership in one transaction; `admin` is seed-only.
 - MySQL users: `agrifresh_app` (operational: `SELECT` on app tables + `EXECUTE` on procedures; **no** `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, and no write grant on `order_status_history`/`audit_log` — Q25), `agrifresh_admin` (privileged: full DDL/DML for setup, seed and benchmarks, and `DEFINER` of every view, procedure and trigger), `agrifresh_ro` (SELECT on reporting views only). `07_grants.sql` holds the `GRANT`/`REVOKE`s, including the deliberate `REVOKE INSERT, UPDATE, DELETE ON orders FROM agrifresh_app` and the `EXECUTE` grants that replace them.
@@ -133,7 +135,7 @@ Triggers: `trg_items_farm_match` (item's product farm must equal the leg's farm 
 Done when: illegal transitions are refused; a cross-farm item insert is rejected; audit rows appear without the app writing them.
 
 **M6 — Reports, views, subqueries, functions** (F10) (~2 days) — rubric Advanced SQL 15%
-- Views: `v_leg_summary` (leg total = Σ line_total + fee), `v_order_summary` (rolls legs up for the customer), `v_product_stock_alert`, `v_sales_by_day`.
+- Views: `v_leg_summary` (leg total = Σ line_total + fee), `v_order_summary` (rolls legs up for the customer), `v_product_stock_alert`, `v_sales_by_day`, `v_product_popularity` (per-product quantities for FR-66 — the reporting principal sees views only, Q25).
 - Function: `fn_leg_total(seller_order_id)` and `fn_farm_revenue(farm_id, from, to)`; used by the reports.
 - Subqueries: customers inactive 30+ days; products never ordered; best seller per farm.
 - Ships the `EXPLAIN` benchmarks M7 needs.
@@ -175,9 +177,9 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 
 1. Defense/presentation date and checkpoint schedule (currently not supplied by instruction).
 2. Workstream ownership (proposed split in §10 Q19) — pending team confirmation, no design impact.
-3. Application-flow open questions **OQ-1** (reject after confirm), **OQ-3** (refund reachability) and **OQ-4** (`users.phone` nullability) — details in `APP-FLOWS.md` §14. None blocks M1; OQ-1 and OQ-3 need a ruling before M4 and before the deck is built.
+3. Application-flow open question **OQ-4** (`users.phone` nullability) — details in `APP-FLOWS.md` §14. Does not block M1. OQ-1 is resolved by Q32 and OQ-3 by Q33.
 
-## 10. Lead decisions (Q1–Q31, 2026-11-14)
+## 10. Lead decisions (Q1–Q33, 2026-11-14)
 
 | Q | Decision |
 |---|---|
@@ -205,7 +207,7 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 | Q21 | `payments.amount` dropped. Payment records method, status and `paid_at` only; the amount is derived from the leg total. Keeps Q18's "two stored money values" true |
 | Q22 | `seller_orders.slot_id` and `.fee` are `NOT NULL`. Every leg must carry a schedulable slot; consequence: a farm with no active future slot cannot sell, so seed always rolls slots 30 days forward |
 | Q23 | Report revenue basis: legs not in (`rejected`, `cancelled`), dated on `seller_orders.created_at`, with the basis labelled on screen. A freshly placed order must appear in the demo report, and rejected legs must not inflate sales |
-| Q24 | BR-24 promoted to a decision: a leg becomes `paid` on `delivered`; `paid` becomes `refunded` if the leg is cancelled or rejected. Unpaid legs stay `unpaid` |
+| Q24 | BR-24 promoted to a decision: a leg becomes `paid` on `delivered`, when COD is collected. **Amended by Q33**: payment has two states, `unpaid` and `paid`; there is no `refunded` |
 | Q25 | Principal mapping adopted: app principal reads operational tables but may only write them via `EXECUTE` on procedures; a `SELECT`-only principal serves reports through views; a privileged principal owns setup/seed/benchmarks and is `DEFINER` of every view, procedure and trigger. "No partial order" becomes a grant, not a coding habit |
 | Q26 | Remaining architect refinements adopted as a bundle: `line_total` VIRTUAL (not STORED), trigger writes `order_status_history` **and** `audit_log`, drop the redundant `seller_orders(order_id)` index (`UQ(order_id, farm_id)` covers the prefix), add `order_status_history(seller_order_id, changed_at)` and `pickup_slots(farm_id, is_active, slot_date)`, delivery-address `CHECK`, `bcryptjs` over native `bcrypt`, seed raised to ~400 products so the catalog index is measurable |
 | Q27 | `pickup_slots` gains `UNIQUE (farm_id, slot_date, start_time, type)` — duplicate slot windows are impossible |
@@ -213,6 +215,8 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 | Q29 | `farms.address` and `farms.phone` are `NOT NULL` — farmer registration must collect both |
 | Q30 | Interface design approved as one bundle (D-1…D-8): auto-select each farm's earliest matching slot; no fulfilment pre-selected; palette approved with contrast to be verified in build; S15 audit screen included as a demonstration surface; advanced-SQL panels as tabs on the reports screen; order reference `ORD-000123` display-only (no column); catalog page size 24; **no** print stylesheet. Screens, routes and copy live in `docs/DESIGN.md`; `/staff/*` replaces the earlier `/farmer` + `/admin` split, and there is no product detail page and no dashboard |
 | Q31 | `order_status_history` starts at the **first transition**: a newly placed `pending` leg has no history row, and no AFTER INSERT trigger is added. The interface renders the "Placed" entry from `seller_orders.created_at`. Keeps one trigger on one event (UPDATE) and leaves `from_status NOT NULL` honest |
+| Q32 | Rejection is allowed from `confirmed` as well as `pending`; `preparing` and `ready` cannot be rejected — once packing has started the leg only moves forward. Cost: one edge in `APP-FLOWS.md` §8.1 and one branch in `sp_advance_leg`; no schema change |
+| Q33 | Payments have two states, `unpaid` and `paid`. `refunded` is dropped: payment becomes `paid` only on `delivered`, while cancel and reject only happen earlier, so nothing was ever collected. Removes an unreachable branch and the false "payment is marked refunded" copy; closes OI-8 |
 
 ## 11. Deviations from the proposal
 

@@ -260,7 +260,7 @@ Order detail with per-leg status, as-ordered line prices, slot, fee, payment sta
 
 | Caller | Allowed target | Guard |
 |---|---|---|
-| Farmer (member), admin | `confirmed`, `rejected` from `pending`; `preparing` from `confirmed`; `ready` from `preparing`; `delivered` from `ready` | Membership; graph | 
+| Farmer (member), admin | `confirmed`, `rejected` from `pending`; `rejected`, `preparing` from `confirmed`; `ready` from `preparing`; `delivered` from `ready` | Membership; graph (Q32) | 
 | Customer (owner) | `cancelled`, from `pending` only | Ownership; graph | 
 
 Every accepted transition writes old/new/actor/time through the trigger (FR-37) and applies the stock/payment consequences (FR-40, FR-41, BR-13, BR-24). Anything else → `409 ILLEGAL_TRANSITION`. `rejected`, `cancelled`, `delivered` are terminal (BR-03).
@@ -308,7 +308,7 @@ All three accept `?from=YYYY-MM-DD&to=YYYY-MM-DD`; without a range they default 
 |---|---|---|
 | R1 `GET /api/reports/sales` | `{ from, to, basis, legs: n, revenue: "…", byFarm: [...] }` | Legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; basis labelled in the response and on screen (Q23, BR-26/27) |
 | R2 `GET /api/reports/orders` | Order rows: customer, date, leg status, amount | FR-64. A mixed order may appear once per leg, with the leg's amount — the order-level amount is the sum of its legs |
-| R3 `GET /api/reports/popular` | Products ranked by quantity sold, not by fee revenue | FR-66, BR-26 |
+| R3 `GET /api/reports/popular` | Products ranked by quantity sold, not by fee revenue; read from `v_product_popularity` so the view-only reporting principal reaches it (Q25) | FR-66, BR-26 |
 
 The `basis` field exists because Q23 requires the basis to be stated, not implied. Reports read through the read-only principal over the reporting views (Q25, NFR-01).
 
@@ -332,8 +332,8 @@ The `basis` field exists because Q23 requires the basis to be stated, not implie
 
 | # | Question | Detail |
 |---|---|---|
-| OQ-1 | Is `rejected` reachable after `confirmed`? | FR-34/FR-38 say a farmer rejects; the state graph only shows rejection from `pending`. Not specified for `confirmed`. Documented in `APP-FLOWS.md` OQ-1. |
+| OQ-1 | ~~Is `rejected` reachable after `confirmed`?~~ | **Resolved** (Q32): yes. `confirmed → rejected` is legal; `preparing`/`ready` cannot be rejected. |
 | OQ-2 | ~~What is the customer-facing order reference?~~ | **Resolved** (Q30/D-6): display `ORD-000123`, derived from `orders.id`; no stored column and no schema change. The API returns the formatted string in `reference`. |
-| OQ-3 | When is `payments.status = refunded` actually reachable? | BR-24/Q24 allow `paid → refunded` on cancel/reject, but both transitions can only originate from `pending`, where payment is still `unpaid`. See `APP-FLOWS.md` OQ-3. |
+| OQ-3 | ~~When is `payments.status = refunded` actually reachable?~~ | **Resolved** (Q33): never — the value is removed. Payment is `unpaid` or `paid`. |
 
-None of these blocks M1. OQ-1 and OQ-3 need a Lead ruling before the deck is built; OQ-2 is resolved by D-6.
+None of these blocks M1. OQ-2 is resolved by D-6; OQ-1 and OQ-3 by Q32 and Q33.

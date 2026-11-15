@@ -1,6 +1,6 @@
 # AgriFresh — Entity–Relationship Model (physical design)
 
-Normative for the schema. `db/01_schema.sql` must match this document exactly. Reflects Q1–Q31 (`docs/PROJECT-PLAN.md` §10). Documentation index: `docs/README.md`.
+Normative for the schema. `db/01_schema.sql` must match this document exactly. Reflects Q1–Q33 (`docs/PROJECT-PLAN.md` §10). Documentation index: `docs/README.md`.
 
 Target: MySQL **8.0.16+** (CN-15 — earlier 8.0 parses and silently ignores `CHECK`). Money: PHP, `DECIMAL(10,2)` (Q12). No stored totals (Q18). Fourteen tables.
 
@@ -301,8 +301,8 @@ Constraints: `PRIMARY KEY (seller_order_id, product_id)`, `CHECK (qty > 0)`, `CH
 | `id` | BIGINT UNSIGNED | no | AUTO_INCREMENT | PK | |
 | `seller_order_id` | BIGINT UNSIGNED | no | — | FK, UK → `seller_orders.id` | exactly one payment per leg (FR-55) |
 | `method` | ENUM('cod') | no | `'cod'` | | one method (FR-56/58) |
-| `status` | ENUM('unpaid','paid','refunded') | no | `'unpaid'` | | Q24 transitions |
-| `paid_at` | DATETIME | yes | NULL | | set on `delivered`; retained on `refunded` (OI-8) |
+| `status` | ENUM('unpaid','paid') | no | `'unpaid'` | | Q33: `unpaid → paid`, set on `delivered` only |
+| `paid_at` | DATETIME | yes | NULL | | set on `delivered`; never cleared — there is no refund state (Q33) |
 
 Constraints: `UNIQUE (seller_order_id)`; FK `ON DELETE RESTRICT`.
 
@@ -408,7 +408,7 @@ No index is claimed as faster without a measurement. `farm_members`, `pickup_slo
 | 2 | Role authorisation is server-side (FR-05) | app `requireRole()` + DB grants | customer → admin endpoint = 403 and a refused SQL statement |
 | 3 | An item's product belongs to the leg's farm (BR-08) | trigger `trg_items_farm_match` (BEFORE INSERT on `order_items`) `SIGNAL 45000` | cross-farm insert rejected |
 | 4 | Stock never negative (BR-12) | `CHECK (stock_qty >= 0)` + `SELECT … FOR UPDATE` in `sp_place_order` | two sessions on `stock = 1`: one leg, one rollback |
-| 5 | Legal status graph only (BR-01–03) | `sp_advance_leg` transition table | `pending → delivered` refused |
+| 5 | Legal status graph only (BR-01–03, Q32) | `sp_advance_leg` transition table | `pending → delivered` and `preparing → rejected` both refused |
 | 6 | Every status change stores old/new/actor/time (FR-37) | trigger `trg_order_status_audit` → `order_status_history` | history rows match the actions taken |
 | 7 | Privileged change audited even outside the app (FR-72) | same trigger → `audit_log`; app has no write grant | raw CLI `UPDATE` still writes an audit row |
 | 8 | Slot belongs to the leg's farm, matches type, is active and future (FR-49/51, Q22) | `sp_place_order` | `SLOT_INVALID` / `SLOT_TYPE_MISMATCH` |
@@ -446,7 +446,7 @@ No index is claimed as faster without a measurement. `farm_members`, `pickup_slo
 | Q21 | `payments` has no `amount` |
 | Q22 | `slot_id NOT NULL`, `fee NOT NULL` |
 | Q23 | revenue filter and date axis in the reporting views |
-| Q24 | `payments.status` transitions `unpaid → paid → refunded` |
+| Q24 | `payments.status` transitions `unpaid → paid` on `delivered` (amended by Q33, which dropped `refunded`) |
 | Q25 | app grant = `SELECT` on the transactional tables + `EXECUTE` on procedures |
 | Q26 | `line_total` VIRTUAL; trigger writes history + audit; index list in §4; delivery `CHECK`; bcryptjs |
 | Q27 | `UNIQUE (farm_id, slot_date, start_time, type)` on `pickup_slots` — duplicate slot windows impossible |
@@ -468,5 +468,5 @@ No index is claimed as faster without a measurement. `farm_members`, `pickup_slo
 | OI-5 | `pickup_slots.capacity` is stored but never enforced (capacity limits are out of scope) | label it "informational" on the slide, or a grader reads it as a broken constraint |
 | OI-6 | No audit trigger for price/stock edits; FR-72 is demonstrated on leg status only | accepted scope; say so rather than implying full-table auditing |
 | OI-7 | ~~A newly created leg (`pending`) has no `order_status_history` row until its first transition~~ | **Resolved** (Q31): history starts at the first transition. The UI draws the "Placed" row from `seller_orders.created_at`; no AFTER INSERT trigger, no synthetic history row |
-| OI-8 | `payments.paid_at` is retained when the status becomes `refunded` | records when COD was actually collected; confirm the reporting reading |
+| OI-8 | ~~`payments.paid_at` is retained when the status becomes `refunded`~~ | **Resolved** (Q33): no `refunded` state exists. `paid_at` is set once, on delivery |
 | OI-9 | ~~Plan §6 M7 calls `products` small while M1 seeds ≈400~~ | **Resolved** — M7 updated in the same pass to separate measurable from structural indexes |
