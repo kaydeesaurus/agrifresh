@@ -1,7 +1,7 @@
 # AgriFresh — Documentation Index
 
 **Project:** AgriFresh — web-based farm-produce ordering system (IT 313, Eastern Visayas State University).
-**Stage:** M1 implemented — `db/01_schema.sql`, `db/08_seed.sql` and the setup runner exist and have been run locally (`npm run db:setup`, 14 tables, 266,264 rows). No application code, views, procedures, triggers or grants yet; no rubric evidence captured outside M1. Status claims in these documents mean "designed and approved for build" until a milestone's evidence is recorded in `PROJECT-PLAN.md` §6.
+**Stage:** M2 implemented — `db/01_schema.sql`, `db/07_grants.sql`, `db/08_seed.sql` and the setup runner exist and have been run locally (`npm run db:setup`, 14 tables, 266,264 rows). Auth is live: register/login/logout/session plus the role-gated slot endpoint, verified by `npm run auth:check` (12/12) and DB-layer privilege probes. No views, procedures, triggers, cart, checkout, order or report code yet; no rubric evidence captured outside M1–M2. Status claims in these documents mean "designed and approved for build" until a milestone's evidence is recorded in `PROJECT-PLAN.md` §6.
 **Date of this revision:** 2026-11-15.
 
 This index is the entry point. Read it before editing any document.
@@ -29,9 +29,9 @@ Where a document cannot be reconciled with a higher-ranked one, the document is 
 |---|---|---|---|
 | [`REQUIREMENTS.md`](REQUIREMENTS.md) | What must the system do? 75 FRs, 9 rubric-forced NFRs, 27 business rules, constraints, conflicts, gaps | Binding | Authored, traced to sources |
 | [`ERD.md`](ERD.md) | What is the schema? 14 tables, keys, constraints, indexes, 1NF→3NF, invariant map | Normative for schema | Authored; `01_schema.sql` matches it (M1) |
-| [`PROJECT-PLAN.md`](PROJECT-PLAN.md) | How is it built and graded? Rubric reframe, scope, milestones M1–M8, risks, rulings Q1–Q33, deviations | Binding for plan and rulings | M1 implemented; M2–M8 not started |
+| [`PROJECT-PLAN.md`](PROJECT-PLAN.md) | How is it built and graded? Rubric reframe, scope, milestones M1–M8, risks, rulings Q1–Q33, deviations | Binding for plan and rulings | M1–M2 implemented; M3–M8 not started |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How is the system structured? Components, layers, principals, trust boundaries, transaction design, advanced-SQL inventory | Design; derives from 2–4 | Authored (design only) |
-| [`API-SPEC.md`](API-SPEC.md) | What is the HTTP contract? Proposed route handlers, roles, errors, FR traceability | **Proposed** — names may change without changing requirements | Authored (design only) |
+| [`API-SPEC.md`](API-SPEC.md) | What is the HTTP contract? Proposed route handlers, roles, errors, FR traceability | **Proposed** — names may change without changing requirements | Auth (A1–A5) and F2 implemented (M2); rest designed only |
 | [`APP-FLOWS.md`](APP-FLOWS.md) | How do users and legs move through the system? Journeys, leg state machine, checkout sequence, payment lifecycle | Design; derives from 2–4 | Authored (design only) |
 | [`DESIGN.md`](DESIGN.md) | What does the interface look like and say? 15 screens, routes, navigation, wireframes, components, states, copy, tokens, responsiveness, accessibility | Approved for build by Q30 (D-1…D-8); visual details refinable | Authored (design only) |
 | [`CONVENTIONS.md`](CONVENTIONS.md) | How is the code written? SQL/app/naming/money/evidence rules | Binding where marked *Approved*, default elsewhere | Authored (design only) |
@@ -90,7 +90,7 @@ Adding detail is allowed; contradicting the owner is not.
 | Lead rulings | 33 (`Q1`–`Q33`) | `PROJECT-PLAN.md` §10 |
 | Milestones | M1–M8, rubric-weighted | `PROJECT-PLAN.md` §6 |
 | Rubric weights | DB 20, Security 25, Advanced SQL 15, Transactions 15, Indexing 10, Presentation 15 | O:92–206 |
-| Implementation evidence | M1: 14 tables, 266,264 rows, setup re-runnable | `PROJECT-PLAN.md` §6 |
+| Implementation evidence | M1: 14 tables, 266,264 rows, setup re-runnable. M2: 3 principals, 12/12 auth probes, 7 DB refusals (`1142`) | `PROJECT-PLAN.md` §6 |
 
 ---
 
@@ -106,6 +106,7 @@ Adding detail is allowed; contradicting the owner is not.
 | 2026-11-15 | Consistency pass (evidence: `DESIGN.md` S5/S7/S9 arithmetic; `ARCHITECTURE.md` §8 gap note; Q25 view-only reporting principal). Corrected the S9 leg total ₱155.00 → ₱185.00 and the matching "Mark delivered" copy in §9 (items ₱155.00 + fee ₱30.00; the figure quoted as `v_leg_summary` was the item subtotal, contradicting Q18/BR-17). Named `v_product_popularity` (**Proposed**) to close the standing R3 gap: added to `ARCHITECTURE.md` §8 inventory and `PROJECT-PLAN.md` M6, and cited in `API-SPEC.md` R3. No requirement, ruling, schema or scope change. |
 | 2026-11-15 | Recorded Q32 (reject allowed from `confirmed`, not from `preparing`/`ready`) and Q33 (`refunded` dropped; payment is `unpaid`\|`paid`). Updated the leg graph and guards (`APP-FLOWS.md` §8.1, §8.2, §12, §14), the `payments` enum and OI-8 (`ERD.md` §2.12, §6, §7, §8), BR-24/BR-25 (`REQUIREMENTS.md`), the transition table and OQ rows (`API-SPEC.md`), and the payment chip plus reject copy (`DESIGN.md`). Ranges widened to Q1–Q33. |
 | 2026-11-15 | **M1 implemented**: `db/01_schema.sql` (14 tables), `db/08_seed.sql`, `scripts/db-setup.mjs`, `npm run db:setup` / `db:counts` (266,264 rows, ~16 s). Seed defects found in review and fixed before the data was treated as evidence: the fee back-fill no longer bumps `updated_at`, `paid_at` matches the delivery timestamp, expired slots are `is_active = 0`, accounts predate their orders, the order date uses `mod 179` so a day's orders hit all ten farms instead of one, live legs are booked 2–4 days out (no expired window, no over-booked one), `updated_at` mirrors the last status change, and no order is dated later than the seed clock. Stage line, document table and §5 evidence row updated; plan §6 M1 marked PASSED. |
+| 2026-11-15 | **M2 implemented**: `db/07_grants.sql` (three principals), `lib/{db,http,session,auth}.js`, A1–A5 + F2 route handlers, login/register pages, `scripts/auth-check.mjs`, `npm run dev` / `auth:check`. Two plan assumptions failed against MySQL and were corrected rather than worked around: a table-level `REVOKE` over a schema-level grant is rejected (`ERROR 1147`), so the exclusion is a per-table grant matrix (`PROJECT-PLAN.md` §11.7) with `REVOKE` demonstrated live instead; and `GRANT SELECT` on a view name fails before the view exists, so `agrifresh_ro` holds `USAGE` until M6 creates the views. The three users are dropped and recreated on every run — a schema-level grant survives `DROP DATABASE`, so keeping the users would let a removed privilege linger. `db:setup` stays on `root` (bootstrap needs `CREATE USER`/`GRANT`); the app connects only as `agrifresh_app`. CV-09's TypeScript default was dropped for plain JavaScript. M2 marked PASSED in §6 with the 12/12 probe output and the DB refusal list. |
 
 ---
 

@@ -1,6 +1,6 @@
 # AgriFresh — Development Conventions
 
-**Status: design only** — these rules bind work that has not started (2026-11-14). Each rule is labelled:
+**Status: M1–M2 implemented** — these rules bind the code in `db/`, `lib/` and `app/` (2026-11-15). Each rule is labelled:
 
 - **Approved** — follows from a Lead ruling, a requirement, or the rubric. Cannot be changed without a ruling.
 - **Proposed default** — an implementation choice with no requirement behind it. May be changed freely, provided requirements and evidence stay intact.
@@ -30,7 +30,7 @@ SQL file roles, fixed by the plan: `01_schema` DDL · `02_views` · `03_function
 | CV-06 | SQL: `snake_case` tables and columns, plural table names, `idx_`/`uq_`/`fk_` index prefixes as already used in `ERD.md` §4. | Proposed default (already applied) |
 | CV-07 | Database term `seller_orders`; domain/UI/API term **leg**. Never expose `seller_order` in a route, screen or response key. | Approved (consistency) |
 | CV-08 | Procedures `sp_*`, functions `fn_*`, triggers `trg_*`, views `v_*`. | Approved (used in M4–M6) |
-| CV-09 | TypeScript: `camelCase` in app code and JSON; snake_case only inside SQL text. `PascalCase` components. | Proposed default |
+| CV-09 | JavaScript (not TypeScript) for app code: `camelCase` in app code and JSON; snake_case only inside SQL text. `PascalCase` components. | Proposed default |
 | CV-10 | API paths are plural nouns, lowercase, no verbs; state changes are sub-resources (`/legs/{id}/transitions`). | Proposed default |
 | CV-11 | `pending`, `confirmed`, `preparing`, `ready`, `delivered`, `rejected`, `cancelled` — these seven spellings only, in code, DB and UI state. Labels are display-only. | Approved | Q8 |
 

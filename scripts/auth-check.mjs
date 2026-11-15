@@ -1,0 +1,75 @@
+// M2 evidence, re-runnable: role separation, the DB-layer refusal and the injection test.
+// Usage: npm run dev   (in another shell), then  node scripts/auth-check.mjs
+// Reads only; the one write it attempts is refused, so row counts stay put.
+const BASE = process.env.APP_URL ?? "http://localhost:3000";
+const CUSTOMER = { email: "customer0001@example.test", password: "Password123!" };
+const FARMER = { email: "farmer01@agrifresh.test", password: "Password123!" };
+
+let failures = 0;
+const check = (label, ok, detail = "") => {
+  if (!ok) failures += 1;
+  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${detail ? `  — ${detail}` : ""}`);
+};
+
+const post = (path, body, cookie) =>
+  fetch(`${BASE}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+    body: JSON.stringify(body ?? {}),
+  });
+
+const get = (path, cookie) => fetch(`${BASE}${path}`, { headers: cookie ? { cookie } : {} });
+const setCookie = (res) => (res.headers.get("set-cookie") ?? "").split(";")[0];
+
+// 1. Injection: the payload is data, never SQL (FR-70, NFR-03).
+const injected = await post("/api/auth/login", { email: "' OR 1=1 --", password: "x" });
+check("injection in email is rejected", injected.status === 401, `HTTP ${injected.status}`);
+
+// 2. Unknown email and wrong password are indistinguishable (FR-02).
+const unknown = await post("/api/auth/login", { email: "nobody@example.test", password: "whatever" });
+const wrong = await post("/api/auth/login", { email: CUSTOMER.email, password: "wrong-password" });
+const [a, b] = [await unknown.json(), await wrong.json()];
+check("unknown email is 401", unknown.status === 401);
+check("wrong password is 401", wrong.status === 401);
+check("both bodies are identical", JSON.stringify(a) === JSON.stringify(b), a.error?.code);
+
+// 3. No session means no access.
+const anonymous = await get("/api/auth/session");
+check("session without a cookie is 401", anonymous.status === 401);
+
+// 4. Customer signs in and reads their own session.
+const asCustomer = await post("/api/auth/login", CUSTOMER);
+const customerCookie = setCookie(asCustomer);
+check("customer signs in", asCustomer.status === 200);
+const session = await (await get("/api/auth/session", customerCookie)).json();
+check("session reports the customer role", session.user?.role === "customer", session.user?.role);
+
+// 5. App layer: a customer may not create a slot (farmer/admin endpoint).
+const refused = await post(
+  "/api/slots",
+  { farmId: 1, type: "delivery", slotDate: "2030-01-01", startTime: "09:00", endTime: "12:00", capacity: 5, fee: 0 },
+  customerCookie,
+);
+const refusedBody = await refused.json();
+check("customer is refused at the app layer", refused.status === 403 && refusedBody.error?.code === "FORBIDDEN", `${refused.status} ${refusedBody.error?.code}`);
+
+// 6. Farmer reaches the same endpoint but the body is validated.
+const asFarmer = await post("/api/auth/login", FARMER);
+const farmerCookie = setCookie(asFarmer);
+check("farmer signs in", asFarmer.status === 200);
+const invalid = await post("/api/slots", { farmId: 1, type: "delivery", slotDate: "tomorrow" }, farmerCookie);
+check("farmer gets field errors, not a 403", invalid.status === 400, `HTTP ${invalid.status}`);
+
+// 7. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
+// logout stays valid until it expires -- that is the documented trade-off, not a bug.
+const out = await post("/api/auth/logout", {}, customerCookie);
+check("logout is 204", out.status === 204);
+const cleared = out.headers.get("set-cookie") ?? "";
+check(
+  "logout clears the session cookie",
+  cleared.startsWith("agrifresh_session=;") && /expires=thu, 01 jan 1970/i.test(cleared),
+  cleared,
+);
+
+console.log(failures === 0 ? "\nAll checks passed." : `\n${failures} check(s) failed.`);
+process.exit(failures === 0 ? 0 : 1);

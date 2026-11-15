@@ -296,9 +296,9 @@ The physical model — 14 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, 
 
 | # | Gap | Status |
 |---|---|---|
-| G-1 | ERD, 1NF→3NF, keys/constraints, `CREATE TABLE` (20%) | **Authored**: `docs/ERD.md` (Mermaid ERD, 14-table spec, cardinality, indexes, 1NF→3NF, invariant map); `CREATE TABLE` follows in M1 |
-| G-2 | Role types, `GRANT`/`REVOKE`, per-role access | To be authored in M2 |
-| G-3 | Prepared statements, validation, injection demo | To be authored in M2 |
+| G-1 | ERD, 1NF→3NF, keys/constraints, `CREATE TABLE` (20%) | **Authored**: `docs/ERD.md` (Mermaid ERD, 14-table spec, cardinality, indexes, 1NF→3NF, invariant map); `CREATE TABLE` shipped in M1 |
+| G-2 | Role types, `GRANT`/`REVOKE`, per-role access | **Authored (M2)**: `db/07_grants.sql` (three principals), `lib/auth.js` `requireRole()`; refusals captured with `ERROR 1142` (`PROJECT-PLAN.md` §6) |
+| G-3 | Prepared statements, validation, injection demo | **Authored (M2)**: every query parameterised, per-field validation, injection probe in `scripts/auth-check.mjs` |
 | G-4 | Subqueries, views, procedures, triggers, functions | To be authored in M6 |
 | G-5 | Commit/rollback, locking, isolation level and why | To be authored in M4 |
 | G-6 | Index list, before/after, `EXPLAIN`, justification | To be authored in M7 |

@@ -1,0 +1,60 @@
+import { requireRole } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { ApiError, isDuplicate, jsonBody, route } from "@/lib/http";
+
+// F2. Farmer or admin only. A farmer may only add a window to a farm they belong to; another
+// farm's id is 404, not 403, so the response never confirms the farm exists (FR-62).
+export const POST = route(async (req) => {
+  const user = await requireRole("farmer", "admin");
+  const body = await jsonBody(req);
+
+  const farmId = Number(body.farmId);
+  const type = String(body.type ?? "");
+  const slotDate = String(body.slotDate ?? "");
+  const startTime = String(body.startTime ?? "");
+  const endTime = String(body.endTime ?? "");
+  const capacity = Number(body.capacity);
+  const fee = Number(body.fee ?? 0);
+  const at = (t) => (t.length === 5 ? `${t}:00` : t);
+
+  const fields = {};
+  if (!Number.isInteger(farmId) || farmId < 1) fields.farmId = "Required.";
+  if (!["delivery", "pickup"].includes(type)) fields.type = "delivery or pickup.";
+  const day = new Date(`${slotDate}T00:00:00Z`);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== slotDate) {
+    fields.slotDate = "A real date as YYYY-MM-DD.";
+  }
+  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(startTime)) fields.startTime = "HH:MM.";
+  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(endTime)) fields.endTime = "HH:MM.";
+  if (!fields.startTime && !fields.endTime && at(endTime) <= at(startTime)) {
+    fields.endTime = "After the start time.";
+  }
+  if (!Number.isInteger(capacity) || capacity < 1) fields.capacity = "A positive whole number.";
+  if (!Number.isFinite(fee) || fee < 0) fields.fee = "Zero or more.";
+  if (Object.keys(fields).length) {
+    throw new ApiError(400, "VALIDATION_ERROR", "Check the highlighted fields.", fields);
+  }
+
+  if (user.role === "farmer" && !user.farms?.includes(farmId)) {
+    throw new ApiError(404, "NOT_FOUND", "Farm not found.");
+  }
+  const [farms] = await db.query("SELECT id FROM farms WHERE id = ?", [farmId]);
+  if (farms.length === 0) throw new ApiError(404, "NOT_FOUND", "Farm not found.");
+
+  try {
+    const [result] = await db.query(
+      `INSERT INTO pickup_slots (farm_id, type, slot_date, start_time, end_time, capacity, fee)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [farmId, type, slotDate, at(startTime), at(endTime), capacity, fee],
+    );
+    return Response.json(
+      { id: result.insertId, farmId, type, slotDate, startTime: at(startTime), endTime: at(endTime), capacity, fee },
+      { status: 201 },
+    );
+  } catch (err) {
+    if (isDuplicate(err)) {
+      throw new ApiError(409, "CONFLICT", "That window already exists for this farm.");
+    }
+    throw err;
+  }
+});

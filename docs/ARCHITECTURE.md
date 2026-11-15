@@ -119,7 +119,7 @@ flowchart LR
     SETUP[db:setup, seed,<br/>EXPLAIN, GRANT demo] -->|agrifresh_admin<br/>DDL/DML/DEFINER| M
 ```
 
-Grant detail lives in `07_grants.sql` (M2) and is summarised, not duplicated, here. The deliberate `REVOKE` statements are the demonstrable artifact: at least one refused statement must be captured as evidence (NFR-01, FR-69).
+Grant detail lives in `07_grants.sql` (M2) and is summarised, not duplicated, here. The demonstrable artifact is `SHOW GRANTS` plus a refused statement: MySQL rejects a table-level `REVOKE` over a schema-level grant (`ERROR 1147`), so the sentence that was planned as the `REVOKE` is instead the absence of a grant — `agrifresh_app` is never given `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, `order_status_history` or `audit_log`. At least one refused statement must be captured as evidence (NFR-01, FR-69).
 
 **Why two layers of authorisation.** MySQL grants are table-level; "farmer sees only their farms" is row-level. Therefore:
 
