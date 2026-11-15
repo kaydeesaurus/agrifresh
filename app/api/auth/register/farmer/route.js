@@ -1,24 +1,18 @@
 import bcrypt from "bcryptjs";
+import { accountFields } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ApiError, isDuplicate, jsonBody, route } from "@/lib/http";
+import { createSession } from "@/lib/session";
 
 // A2. User, farm and membership are one transaction: a half-registered farmer must be
 // impossible, not merely unlikely (FR-09).
 export const POST = route(async (req) => {
   const body = await jsonBody(req);
-  const email = String(body.email ?? "").trim().toLowerCase();
-  const password = String(body.password ?? "");
-  const fullName = String(body.fullName ?? "").trim();
-  const phone = String(body.phone ?? "").trim();
+  const { email, password, fullName, phone, fields } = accountFields(body);
   const farmName = String(body.farmName ?? "").trim();
   const farmAddress = String(body.farmAddress ?? "").trim();
   const farmPhone = String(body.farmPhone ?? "").trim();
 
-  const fields = {};
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 255) fields.email = "Enter a valid email address.";
-  if (password.length < 8) fields.password = "At least 8 characters.";
-  if (!fullName || fullName.length > 120) fields.fullName = "Required, up to 120 characters.";
-  if (!phone || phone.length > 20) fields.phone = "Required, up to 20 characters.";
   if (!farmName || farmName.length > 120) fields.farmName = "Required, up to 120 characters.";
   if (!farmAddress || farmAddress.length > 255) fields.farmAddress = "Required, up to 255 characters.";
   if (!farmPhone || farmPhone.length > 20) fields.farmPhone = "Required, up to 20 characters.";
@@ -43,6 +37,7 @@ export const POST = route(async (req) => {
       user.insertId,
     ]);
     await conn.commit();
+    await createSession({ id: user.insertId, role: "farmer" });
     return Response.json(
       {
         user: { id: user.insertId, email, fullName, role: "farmer" },

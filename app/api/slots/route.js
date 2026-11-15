@@ -24,18 +24,18 @@ export const POST = route(async (req) => {
   if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== slotDate) {
     fields.slotDate = "A real date as YYYY-MM-DD.";
   }
-  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(startTime)) fields.startTime = "HH:MM.";
-  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(endTime)) fields.endTime = "HH:MM.";
+  if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(startTime)) fields.startTime = "HH:MM.";
+  if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(endTime)) fields.endTime = "HH:MM.";
   if (!fields.startTime && !fields.endTime && at(endTime) <= at(startTime)) {
     fields.endTime = "After the start time.";
   }
-  if (!Number.isInteger(capacity) || capacity < 1) fields.capacity = "A positive whole number.";
-  if (!Number.isFinite(fee) || fee < 0) fields.fee = "Zero or more.";
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 2147483647) fields.capacity = "A positive whole number.";
+  if (!Number.isFinite(fee) || fee < 0 || fee > 99999999.99) fields.fee = "Zero or more.";
   if (Object.keys(fields).length) {
     throw new ApiError(400, "VALIDATION_ERROR", "Check the highlighted fields.", fields);
   }
 
-  if (user.role === "farmer" && !user.farms?.includes(farmId)) {
+  if (user.role === "farmer" && !user.farms?.some((f) => f.id === farmId)) {
     throw new ApiError(404, "NOT_FOUND", "Farm not found.");
   }
   const [farms] = await db.query("SELECT id FROM farms WHERE id = ?", [farmId]);

@@ -13,7 +13,7 @@ export default async function Home() {
         <>
           <p>
             Signed in as <strong>{user.full_name}</strong> ({user.role}
-            {user.farms?.length ? `, farms ${user.farms.join(", ")}` : ""}).
+            {user.farms?.length ? `, farms ${user.farms.map((f) => f.name).join(", ")}` : ""}).
           </p>
           <SignOut />
         </>

@@ -8,10 +8,12 @@
   },
   "scripts": {
     "dev": "next dev",
+    "build": "next build",
     "start": "next start",
     "db:setup": "node --env-file-if-exists=.env scripts/db-setup.mjs",
     "db:counts": "node --env-file-if-exists=.env scripts/db-setup.mjs --counts",
-    "auth:check": "node --env-file-if-exists=.env scripts/auth-check.mjs"
+    "auth:check": "node --env-file-if-exists=.env scripts/auth-check.mjs",
+    "grant:check": "node --env-file-if-exists=.env scripts/grant-check.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

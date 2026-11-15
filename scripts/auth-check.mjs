@@ -1,6 +1,6 @@
-// M2 evidence, re-runnable: role separation, the DB-layer refusal and the injection test.
-// Usage: npm run dev   (in another shell), then  node scripts/auth-check.mjs
-// Reads only; the one write it attempts is refused, so row counts stay put.
+// M2 evidence, re-runnable: role separation, the farm-scope refusal, the injection test.
+// Usage: npm run dev   (in another shell), then  npm run auth:check
+// Every write it attempts is refused, so row counts stay put.
 const BASE = process.env.APP_URL ?? "http://localhost:3000";
 const CUSTOMER = { email: "customer0001@example.test", password: "Password123!" };
 const FARMER = { email: "farmer01@agrifresh.test", password: "Password123!" };
@@ -60,7 +60,25 @@ check("farmer signs in", asFarmer.status === 200);
 const invalid = await post("/api/slots", { farmId: 1, type: "delivery", slotDate: "tomorrow" }, farmerCookie);
 check("farmer gets field errors, not a 403", invalid.status === 400, `HTTP ${invalid.status}`);
 
-// 7. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
+// 7. A5 hands the client farm id + name pairs, and another farm's id is 404 -- never 403, and
+// nothing is written (FR-04). The id is chosen from the list, so a seed change cannot make this
+// probe create a slot.
+const farmerSession = await (await get("/api/auth/session", farmerCookie)).json();
+check(
+  "A5 lists the farmer's farms with names",
+  farmerSession.farms?.length > 0 && farmerSession.farms.every((f) => f.id && f.name),
+  JSON.stringify(farmerSession.farms),
+);
+const mine = new Set((farmerSession.farms ?? []).map((f) => f.id));
+const otherFarm = Array.from({ length: 10 }, (_, i) => i + 1).find((id) => !mine.has(id));
+const foreign = await post(
+  "/api/slots",
+  { farmId: otherFarm, type: "pickup", slotDate: "2031-01-01", startTime: "09:00", endTime: "12:00", capacity: 5, fee: 0 },
+  farmerCookie,
+);
+check("another farm's id is 404", foreign.status === 404, `farm ${otherFarm} -> HTTP ${foreign.status}`);
+
+// 8. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
 // logout stays valid until it expires -- that is the documented trade-off, not a bug.
 const out = await post("/api/auth/logout", {}, customerCookie);
 check("logout is 204", out.status === 204);

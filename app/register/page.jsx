@@ -9,7 +9,6 @@ export default function Register() {
   const [error, setError] = useState("");
   const [fields, setFields] = useState({});
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
@@ -24,23 +23,12 @@ export default function Register() {
     });
     setBusy(false);
     if (res.ok) {
-      setCreated(true);
+      window.location.href = "/";
       return;
     }
     const body = await res.json().catch(() => null);
     setError(body?.error?.message ?? "Could not create the account.");
     setFields(body?.error?.fields ?? {});
-  }
-
-  if (created) {
-    return (
-      <main>
-        <h1>Account created</h1>
-        <p>
-          <a href="/login">Sign in</a> to continue.
-        </p>
-      </main>
-    );
   }
 
   return (
