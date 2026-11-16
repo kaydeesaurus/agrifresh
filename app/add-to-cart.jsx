@@ -34,7 +34,12 @@ export default function AddToCart({ productId, max, available, role }) {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ productId, qty }),
-    });
+    }).catch(() => null);
+    if (!res) {
+      setState("idle");
+      setError("Could not reach the server. Try again.");
+      return;
+    }
     if (res.status === 401) {
       window.location.href = "/login";
       return;

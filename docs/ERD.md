@@ -407,7 +407,7 @@ No index is claimed as faster without a measurement. `farm_members`, `pickup_slo
 | 1 | A farmer reaches only their farms (FR-04, BR-09) | app `WHERE farm_id IN (SELECT farm_id FROM farm_members WHERE user_id = ?)` | farmer A gets 0 rows / 404 for farm B |
 | 2 | Role authorisation is server-side (FR-05) | app `requireRole()` + DB grants | customer → admin endpoint = 403 and a refused SQL statement |
 | 3 | An item's product belongs to the leg's farm (BR-08) | trigger `trg_items_farm_match` (BEFORE INSERT on `order_items`) `SIGNAL 45000` | cross-farm insert rejected |
-| 4 | Stock never negative (BR-12) | `CHECK (stock_qty >= 0)` + `SELECT … FOR UPDATE` in `sp_place_order` | two sessions on `stock = 1`: one leg, one rollback |
+| 4 | Stock never negative (BR-12) | `CHECK (stock_qty >= 0)` + stock test inside the decrementing `UPDATE` in `sp_place_order` | two sessions on `stock = 1`: one leg, one `INSUFFICIENT_STOCK` |
 | 5 | Legal status graph only (BR-01–03, Q32) | `sp_advance_leg` transition table | `pending → delivered` and `preparing → rejected` both refused |
 | 6 | Every status change stores old/new/actor/time (FR-37) | trigger `trg_order_status_audit` → `order_status_history` | history rows match the actions taken |
 | 7 | Privileged change audited even outside the app (FR-72) | same trigger → `audit_log`; app has no write grant | raw CLI `UPDATE` still writes an audit row |

@@ -161,7 +161,7 @@ One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 2. Read the customer's cart with `FOR UPDATE` — cart row, then `cart_items JOIN products … ORDER BY product_id` — so prices and quantities come from the database, never from the request.
 3. Group lines by `farm_id`; one leg per farm.
 4. Validate: cart non-empty; stock sufficient per line; each slot exists, belongs to that leg's farm, matches the order's fulfillment type, is active and future (FR-49/FR-51); delivery requires an address (BR-10).
-5. Insert `orders`, N `seller_orders`, their `order_items`, N `payments`; decrement `products.stock_qty`; snapshot `pickup_slots.fee`; clear the cart.
+5. Insert `orders`, N `seller_orders`, their `order_items`, N `payments`; decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; snapshot `pickup_slots.fee`; remove the ordered lines from the cart.
 6. `COMMIT`. Any failure → `EXIT HANDLER` → `ROLLBACK`, no partial rows, stock unchanged.
 
 The procedure returns a signal-style error for each refusal reason rather than a partial result. Signals raised by the schema are mapped to user-facing messages by the route handler — never surfaced as stack traces (FR-74).
@@ -182,7 +182,7 @@ Customer cancellation is a transition, not a second procedure (Q11) — this kee
 InnoDB default **`REPEATABLE READ`**, justified at the defense (M4, NFR-06):
 
 - consistent reads for the reporting views;
-- gap/next-key locks plus `FOR UPDATE` prevent the oversell race on the last unit;
+- gap/next-key locks plus `FOR UPDATE` on the cart row, and a stock test inside the decrementing `UPDATE`, prevent the oversell race on the last unit;
 - demonstration set: dirty read prevented; non-repeatable read avoided under `REPEATABLE READ` and visible under `READ COMMITTED`; two sessions on `stock = 1` produce exactly one leg and one rollback.
 
 The evidence is a captured two-session transcript, not a claim (NFR-05, NFR-06).
@@ -221,6 +221,7 @@ Only `db/*.sql` filenames are fixed by the plan; the app folders are a proposal 
 ```text
 db/           01_schema.sql  02_views.sql  03_functions.sql  04_procedures.sql
               05_triggers.sql  06_indexes.sql  07_grants.sql  08_seed.sql
+              09_routines.sql (procedures that name the 07 definer, §11.8)
               99_benchmarks.sql (before/after runs, M7)
 src/app/      pages (App Router) + api/ route handlers
 src/lib/      auth, validation, money, db pool
@@ -265,7 +266,7 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 | Attribute | Target | Mechanism | Evidence | Status |
 |---|---|---|---|---|
 | Integrity (NFR-04) | No leg without items, payment and stock decrement | `sp_place_order` + `EXIT HANDLER` | five refusals in `checkout:check`, each leaving the order count and stock unchanged | PASSED (M3) |
-| Concurrency (NFR-05) | No oversell; loser gets a clear error | `FOR UPDATE` + `REPEATABLE READ` | two-session transcript | NOT RUN |
+| Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart + `REPEATABLE READ` | two-session transcript | NOT RUN |
 | Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
 | Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
 | Auditability (NFR-08) | Every status change attributable | trigger + `audit_log` | rows written by a raw CLI `UPDATE` | NOT RUN |

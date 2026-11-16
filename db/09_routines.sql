@@ -27,7 +27,6 @@ BEGIN
   DECLARE v_farm_id  BIGINT UNSIGNED;
   DECLARE v_slot_id  BIGINT UNSIGNED;
   DECLARE v_wanted   BIGINT UNSIGNED;
-  DECLARE v_product  BIGINT UNSIGNED;
   DECLARE v_slot_type ENUM('delivery','pickup');
   DECLARE v_fee      DECIMAL(10,2);
   DECLARE v_lines    INT DEFAULT 0;
@@ -69,17 +68,10 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'EMPTY_CART';
   END IF;
 
-  -- Locking read: on success every product row in the cart is locked, so a concurrent checkout
-  -- cannot sell the same last unit twice (M4 proves this with two sessions).
-  SET v_product = NULL;
-  SELECT ci.product_id INTO v_product
-  FROM cart_items ci JOIN products p ON p.id = ci.product_id
-  WHERE ci.cart_id = v_cart_id AND p.stock_qty < ci.qty
-  LIMIT 1
-  FOR UPDATE;
-  IF v_product IS NOT NULL THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'INSUFFICIENT_STOCK';
-  END IF;
+  -- The stock rule lives in the guarded UPDATE in the leg loop, where the test and the decrement
+  -- are one atomic statement: a read followed by a write would let a concurrent checkout of the
+  -- last unit slip between them (the blind write then trips ck_products_stock and surfaces as a
+  -- 500 instead of INSUFFICIENT_STOCK).
 
   SELECT COUNT(DISTINCT p.farm_id) INTO v_legs
   FROM cart_items ci JOIN products p ON p.id = ci.product_id
@@ -155,16 +147,28 @@ BEGIN
     FROM cart_items ci JOIN products p ON p.id = ci.product_id
     WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id;
 
+    -- Guarded decrement: the stock test is part of the write, so two checkouts of the last unit
+    -- cannot both pass it. Anything skipped here means the line was short.
+    SET v_n = (SELECT COUNT(*) FROM order_items WHERE seller_order_id = v_leg_id);
     UPDATE products p JOIN cart_items ci ON ci.product_id = p.id
     SET p.stock_qty = p.stock_qty - ci.qty
-    WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id;
+    WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id AND p.stock_qty >= ci.qty;
+    IF ROW_COUNT() <> v_n THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'INSUFFICIENT_STOCK';
+    END IF;
 
     -- COD, unpaid: the payment row exists from placement, its state follows the leg (Q24, Q33).
     INSERT INTO payments (seller_order_id) VALUES (v_leg_id);
   END LOOP;
   CLOSE farm_cursor;
 
-  DELETE FROM cart_items WHERE cart_id = v_cart_id;
+  -- Only the lines that were ordered leave the cart. Clearing the whole cart would also delete a
+  -- line added from another tab while this transaction was running (cart_items is not covered by
+  -- the cart row lock), losing it silently.
+  DELETE ci FROM cart_items ci
+  JOIN order_items oi ON oi.product_id = ci.product_id
+  JOIN seller_orders so ON so.id = oi.seller_order_id
+  WHERE ci.cart_id = v_cart_id AND so.order_id = v_order_id;
 
   COMMIT;
 

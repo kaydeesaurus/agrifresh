@@ -10,6 +10,7 @@ export const PATCH = route(async (req, { params }) => {
   const id = Number(productId);
   const qty = Number((await jsonBody(req)).qty);
 
+  if (!Number.isInteger(id) || id < 1) throw new ApiError(404, "NOT_FOUND", "Product not in your cart.");
   if (!Number.isInteger(qty) || qty < 1) {
     throw new ApiError(400, "VALIDATION_ERROR", "Quantity must be at least 1.", { qty: "At least 1." });
   }
@@ -38,10 +39,12 @@ export const PATCH = route(async (req, { params }) => {
 export const DELETE = route(async (req, { params }) => {
   const user = await requireRole("customer");
   const { productId } = await params;
+  const id = Number(productId);
+  if (!Number.isInteger(id)) return Response.json(await cartFor(user.id));
   await db.query(
     `DELETE ci FROM cart_items ci JOIN cart c ON c.id = ci.cart_id
      WHERE c.customer_id = ? AND ci.product_id = ?`,
-    [user.id, Number(productId)],
+    [user.id, id],
   );
   return Response.json(await cartFor(user.id));
 });

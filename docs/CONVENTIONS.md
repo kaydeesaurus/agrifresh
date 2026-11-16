@@ -19,7 +19,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | CV-04 | Application code never contains DDL and never hard-codes column lists outside the data access layer. | Proposed default | §1 |
 | CV-05 | A document that owns a fact (see `README.md` §3) is updated in the same change that alters the fact. No deferred documentation. | Approved | `README.md` §7 |
 
-SQL file roles, fixed by the plan: `01_schema` DDL · `02_views` · `03_functions` · `04_procedures` · `05_triggers` · `06_indexes` · `07_grants` · `08_seed` · `99_benchmarks` (measurement runs).
+SQL file roles, fixed by the plan: `01_schema` DDL · `02_views` · `03_functions` · `04_procedures` · `05_triggers` · `06_indexes` · `07_grants` · `08_seed` · `09_routines` (procedures, which need the `07` definer to exist first — see `PROJECT-PLAN.md` §11.8) · `99_benchmarks` (measurement runs).
 
 ---
 

@@ -19,7 +19,11 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     (async () => {
-      const res = await fetch("/api/cart");
+      const res = await fetch("/api/cart").catch(() => null);
+      if (!res) {
+        setError("Could not reach the server. Reload the page.");
+        return;
+      }
       if (res.status === 401) {
         window.location.href = "/login";
         return;
@@ -46,8 +50,8 @@ export default function CheckoutPage() {
     (async () => {
       const entries = await Promise.all(
         farms.map(async (farm) => {
-          const res = await fetch(`/api/slots?farmId=${farm.id}&type=${fulfillment}`);
-          const rows = await res.json().catch(() => []);
+          const res = await fetch(`/api/slots?farmId=${farm.id}&type=${fulfillment}`).catch(() => null);
+          const rows = res ? await res.json().catch(() => []) : [];
           return [farm.id, Array.isArray(rows) ? rows : []];
         }),
       );
@@ -81,7 +85,12 @@ export default function CheckoutPage() {
         deliveryAddress: fulfillment === "delivery" ? address : undefined,
         slots: farms.map((f) => ({ farmId: f.id, slotId: Number(picked[f.id]) })),
       }),
-    });
+    }).catch(() => null);
+    if (!res) {
+      setBusy(false);
+      setError("Could not reach the server. Try again.");
+      return;
+    }
     if (res.status === 401) {
       window.location.href = "/login";
       return;
@@ -118,7 +127,9 @@ export default function CheckoutPage() {
     );
   }
 
-  if (!cart) return <main><p>Loading…</p></main>;
+  // A 403 (a farmer or admin opening checkout) or a 500 also leaves cart null, so the message
+  // replaces the spinner instead of waiting forever.
+  if (!cart) return <main><p role="alert">{error || "Loading…"}</p></main>;
   if (cart.items.length === 0) {
     return (
       <main>

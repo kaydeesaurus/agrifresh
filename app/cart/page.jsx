@@ -11,7 +11,11 @@ export default function CartPage() {
 
   useEffect(() => {
     (async () => {
-      const res = await fetch("/api/cart");
+      const res = await fetch("/api/cart").catch(() => null);
+      if (!res) {
+        setError("Could not reach the server. Reload the page.");
+        return;
+      }
       if (res.status === 401) {
         window.location.href = "/login";
         return;
@@ -32,7 +36,12 @@ export default function CartPage() {
       method,
       headers: payload ? { "content-type": "application/json" } : undefined,
       body: payload ? JSON.stringify(payload) : undefined,
-    });
+    }).catch(() => null);
+    if (!res) {
+      setBusy(false);
+      setError("Could not reach the server. Try again.");
+      return;
+    }
     if (res.status === 401) {
       window.location.href = "/login";
       return;

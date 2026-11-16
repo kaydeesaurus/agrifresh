@@ -264,6 +264,52 @@ try {
   res = await fetch(`${BASE}/api/cart/items/${a.id}`, { method: "DELETE", headers: { cookie } });
   const removed = await res.json();
   check("K4 removes the line", removed.items.length === 0, `${removed.items.length} lines left`);
+
+  // 9. A non-numeric id is a refusal, not a 500.
+  res = await fetch(`${BASE}/api/cart/items/abc`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ qty: 1 }),
+  });
+  check("K3 rejects a non-numeric id with 404", res.status === 404 && (await res.json()).error.code === "NOT_FOUND", `HTTP ${res.status}`);
+  res = await fetch(`${BASE}/api/cart/items/abc`, { method: "DELETE", headers: { cookie } });
+  check("K4 treats a non-numeric id as a no-op", res.status === 200 && (await res.json()).items.length === 0, `HTTP ${res.status}`);
+
+  // 10. Two lines from one farm: the guarded decrement compares ROW_COUNT() with the leg's line
+  // count, so a many-line leg must still come back 201 rather than INSUFFICIENT_STOCK.
+  const farmItems = (await (await get(`/api/products?farmId=${a.farm.id}`)).json()).items
+    .filter((i) => i.stockQty >= 1)
+    .slice(0, 2);
+  const pickupSlots = await (await get(`/api/slots?farmId=${a.farm.id}&type=pickup`)).json();
+  check(
+    "the seed has two orderable products and a pickup window on one farm",
+    farmItems.length === 2 && pickupSlots.length > 0,
+    `${farmItems.length} products, ${pickupSlots.length} windows`,
+  );
+  if (farmItems.length === 2 && pickupSlots.length > 0) {
+    for (const p of farmItems) {
+      originalStock[p.id] = p.stockQty;
+      await post("/api/cart/items", { productId: p.id, qty: 1 }, cookie);
+    }
+    res = await post(
+      "/api/orders",
+      { fulfillment: "pickup", slots: [{ farmId: a.farm.id, slotId: pickupSlots[0].id }] },
+      cookie,
+    );
+    const multi = await res.json();
+    check("O1 accepts a two-line leg", res.status === 201 && multi.order?.legs?.length === 1, `HTTP ${res.status}`);
+    let movedBoth = true;
+    for (const p of farmItems) {
+      const [[row]] = await root.query("SELECT stock_qty FROM products WHERE id = ?", [p.id]);
+      if (row.stock_qty !== p.stockQty - 1) movedBoth = false;
+    }
+    check("both lines of that leg decremented stock", movedBoth);
+    const [[left]] = await root.query(
+      "SELECT COUNT(*) AS n FROM cart_items ci JOIN cart c ON c.id = ci.cart_id WHERE c.customer_id = ?",
+      [customerId],
+    );
+    check("the ordered lines left the cart", left.n === 0, `${left.n} lines`);
+  }
 } finally {
   for (const [id, qty] of Object.entries(originalStock)) {
     await root.query("UPDATE products SET stock_qty = ? WHERE id = ?", [qty, id]).catch(() => {});

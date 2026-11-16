@@ -137,7 +137,7 @@ sequenceDiagram
 | New leg status is `pending` | FR-30 |
 | A repeat submit after success yields an empty-cart refusal (cart was cleared) | FR-25, derived |
 
-Concurrency branch (demonstrated in M4, not a UI feature): two customers check out the last unit; `FOR UPDATE` plus `REPEATABLE READ` lets exactly one commit; the other receives `INSUFFICIENT_STOCK` with the leg absent and stock unchanged (NFR-05, FR-73 evidence).
+Concurrency branch (demonstrated in M4, not a UI feature): two customers check out the last unit; the stock test sits inside the decrementing `UPDATE`, so exactly one commit and the other receives `INSUFFICIENT_STOCK`, with its leg absent and stock unchanged (NFR-05, FR-73 evidence).
 
 ---
 
