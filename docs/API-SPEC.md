@@ -260,6 +260,8 @@ Order detail with per-leg status, as-ordered line prices, slot, fee, payment sta
 
 Every accepted transition writes old/new/actor/time through the trigger (FR-37) and applies the stock/payment consequences (FR-40, FR-41, BR-13, BR-24). Anything else → `409 ILLEGAL_TRANSITION`. `rejected`, `cancelled`, `delivered` are terminal (BR-03).
 
+`sp_advance_leg` exists as of M4 and enforces this table; the HTTP route above is M5, so no caller reaches it yet.
+
 ---
 
 ## 11. Product management

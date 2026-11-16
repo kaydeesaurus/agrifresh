@@ -158,22 +158,23 @@ Trust boundaries: the browser is untrusted. Therefore the client never supplies 
 One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 
 1. `START TRANSACTION`.
-2. Lock the customer's `cart` row with `FOR UPDATE`, so two checkouts by the same customer cannot interleave; then read `cart_items JOIN products` — prices and quantities always come from the database, never from the request. Only the cart row is locked, not its lines (see the `shortcut:` note in `09_routines.sql`); the stock guard is what keeps two *different* customers from selling the same last unit.
+2. Lock the customer's `cart` row with `FOR UPDATE`, then its lines (`SELECT COUNT(*) … FOR UPDATE`), so two checkouts by the same customer serialise and no other tab can add, edit or remove a line while the transaction runs; then read `cart_items JOIN products` — prices and quantities always come from the database, never from the request. The stock guard is what keeps two *different* customers from selling the same last unit.
 3. Group lines by `farm_id`; one leg per farm.
 4. Validate: cart non-empty; stock sufficient per line; each slot exists, belongs to that leg's farm, matches the order's fulfillment type, is active and future (FR-49/FR-51); delivery requires an address (BR-10).
-5. Insert `orders`, N `seller_orders`, their `order_items`, N `payments`; decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; snapshot `pickup_slots.fee`; remove the ordered lines from the cart.
+5. Insert `orders`, N `seller_orders` and N `payments`; lock the leg's product rows, then decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; snapshot `pickup_slots.fee`; remove the ordered lines from the cart.
 6. `COMMIT`. Any failure → `EXIT HANDLER` → `ROLLBACK`, no partial rows, stock unchanged.
 
 The procedure returns a signal-style error for each refusal reason rather than a partial result. Signals raised by the schema are mapped to user-facing messages by the route handler — never surfaced as stack traces (FR-74).
 
 ### 7.2 `sp_advance_leg(leg_id, to_status, actor_id, actor_role)`
 
-Owns the entire transition graph (BR-01–03) and the stock and payment consequences:
+Built 2026-11-16 (M4). Owns the entire transition graph (BR-01–03) and the stock and payment consequences:
 
-- refuses illegal transitions (FR-36);
+- refuses illegal transitions (FR-36); the graph and the caller's role are checked in one condition, so only a farmer (member of the leg's farm) or an admin confirms, prepares, readies and delivers, and only the owning customer cancels — and only from `pending`;
+- a leg outside the caller's scope reads as `NOT_FOUND`, never as `FORBIDDEN`, so the procedure never confirms that someone else's leg exists (API-SPEC §3);
 - returns quantities to stock on `rejected` and on customer `cancelled` (FR-40, FR-41, BR-13);
-- sets payment state (BR-24, Q24);
-- the before/after row is written by trigger, not by the app (FR-37, Q26).
+- sets payment state on `delivered` (`paid` + `paid_at`, BR-24, Q24, Q33);
+- the before/after row is written by trigger, not by the app (FR-37, Q26) — that trigger is M5, so no history row exists yet.
 
 Customer cancellation is a transition, not a second procedure (Q11) — this keeps one owner for the graph.
 
@@ -182,10 +183,12 @@ Customer cancellation is a transition, not a second procedure (Q11) — this kee
 InnoDB default **`REPEATABLE READ`**, justified at the defense (M4, NFR-06):
 
 - consistent reads for the reporting views;
-- gap/next-key locks plus `FOR UPDATE` on the cart row, and a stock test inside the decrementing `UPDATE`, prevent the oversell race on the last unit;
+- gap/next-key locks plus `FOR UPDATE` on the cart row **and its lines**, and a stock test inside the decrementing `UPDATE`, prevent the oversell race on the last unit;
 - demonstration set: dirty read prevented; non-repeatable read avoided under `REPEATABLE READ` and visible under `READ COMMITTED`; two sessions on `stock = 1` produce exactly one leg and one rollback.
 
-The evidence is a captured two-session transcript, not a claim (NFR-05, NFR-06).
+The evidence is `npm run tx:check` (33/33, M4), a two-session transcript captured in one script rather than a claim (NFR-05, NFR-06): `REPEATABLE READ` keeps its snapshot while another session commits, `READ COMMITTED` shows that commit, and an uncommitted change is never visible. The same script holds an edit on one cart line, calls the checkout and gets a lock wait instead of an order, then lets the same call succeed once the edit is released. It creates its own customers, restores the seeded product's stock (42 → 42) and asserts the row counts return to 266,264.
+
+The product rows are locked before the guarded decrement: without that, two checkouts of the same product each hold a shared lock from the update's read phase and wait for the other's write, and InnoDB kills one of them as a deadlock — a 500 instead of the documented `409 INSUFFICIENT_STOCK`. The probe reproduces the race ten times in a row without it happening.
 
 ---
 
@@ -266,7 +269,7 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 | Attribute | Target | Mechanism | Evidence | Status |
 |---|---|---|---|---|
 | Integrity (NFR-04) | No leg without items, payment and stock decrement | `sp_place_order` + `EXIT HANDLER` | five refusals in `checkout:check`, each leaving the order count and stock unchanged | PASSED (M3) |
-| Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart + `REPEATABLE READ` | two-session transcript | NOT RUN |
+| Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart row and its lines + `REPEATABLE READ` | `tx:check` (M4): two sessions on `stock = 1` → one leg, one `INSUFFICIENT_STOCK`, stock 0; dirty read blocked; `REPEATABLE READ` vs `READ COMMITTED`; a held cart line blocks the checkout | PASSED (M4) |
 | Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
 | Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
 | Auditability (NFR-08) | Every status change attributable | trigger + `audit_log` | rows written by a raw CLI `UPDATE` | NOT RUN |

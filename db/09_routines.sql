@@ -57,16 +57,15 @@ BEGIN
 
   START TRANSACTION;
 
-  -- The only row that serialises two checkouts by the same customer.
-  -- shortcut: cart_items is not locked along with the cart row, so a second tab that edits a line
-  -- inside this transaction can disagree with what is written (the guarded UPDATE below then
-  -- refuses with INSUFFICIENT_STOCK). Upgrade when M4 records the contested cases.
+  -- The cart row and its lines are locked together, so two checkouts by the same customer
+  -- serialise, and a second tab cannot add, edit or remove a line between the reads below and the
+  -- write (an unlocked edit surfaced as a misleading INSUFFICIENT_STOCK).
   SELECT id INTO v_cart_id FROM cart WHERE customer_id = p_customer_id FOR UPDATE;
   IF v_cart_id IS NULL THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'EMPTY_CART';
   END IF;
 
-  SELECT COUNT(*) INTO v_lines FROM cart_items WHERE cart_id = v_cart_id;
+  SELECT COUNT(*) INTO v_lines FROM cart_items WHERE cart_id = v_cart_id FOR UPDATE;
   IF v_lines = 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'EMPTY_CART';
   END IF;
@@ -144,15 +143,17 @@ BEGIN
     VALUES (v_order_id, v_farm_id, v_slot_id, v_fee);
     SET v_leg_id = LAST_INSERT_ID();
 
-    -- The price snapshot (Q18): later edits to products.price never touch a placed order.
-    INSERT INTO order_items (seller_order_id, product_id, qty, unit_price_at_sale)
-    SELECT v_leg_id, ci.product_id, ci.qty, p.price
-    FROM cart_items ci JOIN products p ON p.id = ci.product_id
-    WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id;
-
-    -- Guarded decrement: the stock test is part of the write, so two checkouts of the last unit
-    -- cannot both pass it. Anything skipped here means the line was short.
-    SET v_n = (SELECT COUNT(*) FROM order_items WHERE seller_order_id = v_leg_id);
+    -- Lock the product rows before touching them. Without this, two checkouts of the same product
+    -- each take a shared lock on it in the update's read phase and then wait for the other to
+    -- write it — a deadlock that surfaces as a 500 instead of INSUFFICIENT_STOCK. With the rows
+    -- already held, the guarded decrement below keeps the test inside the write and still runs.
+    -- shortcut: two carts that share two products can still deadlock on lock order; the demo and
+    -- the probe contend over one product, which is the case that used to fail. Upgrade if a cart
+    -- ever holds several products of one farm under real concurrency.
+    SET v_n = (SELECT COUNT(*)
+               FROM cart_items ci JOIN products p ON p.id = ci.product_id
+               WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id
+               FOR UPDATE);
     UPDATE products p JOIN cart_items ci ON ci.product_id = p.id
     SET p.stock_qty = p.stock_qty - ci.qty
     WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id AND p.stock_qty >= ci.qty;
@@ -160,14 +161,19 @@ BEGIN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'INSUFFICIENT_STOCK';
     END IF;
 
+    -- The price snapshot (Q18): later edits to products.price never touch a placed order.
+    INSERT INTO order_items (seller_order_id, product_id, qty, unit_price_at_sale)
+    SELECT v_leg_id, ci.product_id, ci.qty, p.price
+    FROM cart_items ci JOIN products p ON p.id = ci.product_id
+    WHERE ci.cart_id = v_cart_id AND p.farm_id = v_farm_id;
+
     -- COD, unpaid: the payment row exists from placement, its state follows the leg (Q24, Q33).
     INSERT INTO payments (seller_order_id) VALUES (v_leg_id);
   END LOOP;
   CLOSE farm_cursor;
 
-  -- Only the lines that were ordered leave the cart. Clearing the whole cart would also delete a
-  -- line added from another tab while this transaction was running (cart_items is not covered by
-  -- the cart row lock), losing it silently.
+  -- Only the lines that were ordered leave the cart, so a line that did not enter this order is
+  -- never deleted by it.
   DELETE ci FROM cart_items ci
   JOIN order_items oi ON oi.product_id = ci.product_id
   JOIN seller_orders so ON so.id = oi.seller_order_id
@@ -176,4 +182,90 @@ BEGIN
   COMMIT;
 
   SET p_order_id = v_order_id;
+END;
+
+DROP PROCEDURE IF EXISTS sp_advance_leg;
+
+-- One edge per legal status change (Q32): reject is allowed from pending and confirmed, nothing
+-- else goes backwards, and delivered/rejected/cancelled have no way out (BR-03).
+-- Called as agrifresh_app through the schema-wide EXECUTE grant; the farm/ownership check is
+-- inside the procedure because MySQL has no row-level grants (ARCHITECTURE.md §5).
+CREATE DEFINER='agrifresh_admin'@'localhost' PROCEDURE sp_advance_leg(
+  IN p_leg_id     BIGINT UNSIGNED,
+  IN p_to_status  ENUM('pending','confirmed','preparing','ready','delivered','rejected','cancelled'),
+  IN p_actor_id   BIGINT UNSIGNED,
+  IN p_actor_role ENUM('customer','farmer','admin')
+)
+BEGIN
+  DECLARE v_farm_id     BIGINT UNSIGNED;
+  DECLARE v_customer_id BIGINT UNSIGNED;
+  DECLARE v_status      ENUM('pending','confirmed','preparing','ready','delivered','rejected','cancelled');
+  DECLARE v_member      INT DEFAULT 0;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  START TRANSACTION;
+
+  SELECT so.farm_id, o.customer_id, so.status
+    INTO v_farm_id, v_customer_id, v_status
+  FROM seller_orders so
+  JOIN orders o ON o.id = so.order_id
+  WHERE so.id = p_leg_id
+  FOR UPDATE;
+
+  IF v_status IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
+  END IF;
+
+  -- A leg outside the caller's scope reads as missing, never as forbidden (API-SPEC NOT_FOUND).
+  IF p_actor_role = 'farmer' THEN
+    SELECT COUNT(*) INTO v_member
+    FROM farm_members
+    WHERE farm_id = v_farm_id AND user_id = p_actor_id;
+    IF v_member = 0 THEN
+      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
+    END IF;
+  ELSEIF p_actor_role = 'customer' AND v_customer_id <> p_actor_id THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
+  END IF;
+
+  -- A NULL role or target would make the condition below evaluate to NULL and fall through, so it
+  -- is refused here instead.
+  IF p_actor_role IS NULL OR p_to_status IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ILLEGAL_TRANSITION';
+  END IF;
+
+  -- The graph and the role travel together: only a farmer or admin confirms, prepares, readies and
+  -- delivers; only the owner cancels, and only while pending (API-SPEC L3).
+  IF NOT (
+       (p_actor_role IN ('farmer','admin') AND (
+            (v_status = 'pending'   AND p_to_status IN ('confirmed','rejected'))
+         OR (v_status = 'confirmed' AND p_to_status IN ('preparing','rejected'))
+         OR (v_status = 'preparing' AND p_to_status = 'ready')
+         OR (v_status = 'ready'     AND p_to_status = 'delivered')))
+    OR (p_actor_role = 'customer' AND v_status = 'pending' AND p_to_status = 'cancelled')
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ILLEGAL_TRANSITION';
+  END IF;
+
+  -- A rejected or cancelled leg returns its quantities; a delivered one collects COD (BR-13,
+  -- BR-24, Q33: there is no refunded state, so nothing else touches the payment).
+  IF p_to_status IN ('rejected','cancelled') THEN
+    UPDATE products p
+    JOIN order_items oi ON oi.product_id = p.id
+    SET p.stock_qty = p.stock_qty + oi.qty
+    WHERE oi.seller_order_id = p_leg_id;
+  ELSEIF p_to_status = 'delivered' THEN
+    UPDATE payments SET status = 'paid', paid_at = NOW() WHERE seller_order_id = p_leg_id;
+  END IF;
+
+  -- The history and audit rows come from the M5 trigger: it fires on this UPDATE and has OLD/NEW,
+  -- so the procedure never writes those tables (Q26, Q31).
+  UPDATE seller_orders SET status = p_to_status WHERE id = p_leg_id;
+
+  COMMIT;
 END;
