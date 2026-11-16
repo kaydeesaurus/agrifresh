@@ -1,7 +1,7 @@
 # AgriFresh — Documentation Index
 
 **Project:** AgriFresh — web-based farm-produce ordering system (IT 313, Eastern Visayas State University).
-**Stage:** M4 implemented — 14 tables, 266,264 rows. M2 built auth, roles and grants; M3 built the catalog, cart and checkout (C1, K1–K4, S1, O1) plus `sp_place_order` in `db/09_routines.sql`, verified by `npm run checkout:check` (30/30), `auth:check` (14/14) and `grant:check`; M4 added `sp_advance_leg` and the two-session transaction/isolation evidence (`npm run tx:check`, 34/34). No views, triggers, HTTP transition routes, order history/detail or reports yet; no rubric evidence captured outside M1–M4. Status claims in these documents mean "designed and approved for build" until a milestone's evidence is recorded in `PROJECT-PLAN.md` §6.
+**Stage:** M4 implemented — 14 tables, 266,264 rows. M2 built auth, roles and grants; M3 built the catalog, cart and checkout (C1, K1–K4, S1, O1) plus `sp_place_order` in `db/09_routines.sql`, verified by `npm run checkout:check` (31/31), `auth:check` (14/14) and `grant:check`; M4 added `sp_advance_leg` and the two-session transaction/isolation evidence (`npm run tx:check`, 34/34). No views, triggers, HTTP transition routes, order history/detail or reports yet; no rubric evidence captured outside M1–M4. Status claims in these documents mean "designed and approved for build" until a milestone's evidence is recorded in `PROJECT-PLAN.md` §6.
 **Date of this revision:** 2026-11-16.
 
 This index is the entry point. Read it before editing any document.
@@ -90,7 +90,7 @@ Adding detail is allowed; contradicting the owner is not.
 | Lead rulings | 33 (`Q1`–`Q33`) | `PROJECT-PLAN.md` §10 |
 | Milestones | M1–M8, rubric-weighted | `PROJECT-PLAN.md` §6 |
 | Rubric weights | DB 20, Security 25, Advanced SQL 15, Transactions 15, Indexing 10, Presentation 15 | O:92–206 |
-| Implementation evidence | M1: 14 tables, 266,264 rows, setup re-runnable. M2: 3 principals, 14/14 auth probes, 7 DB refusals (`1142`) via `grant:check`. M3: mixed-farm checkout, 30/30 probes via `checkout:check` (one order, two legs, totals to the cent, five refusals writing nothing, a two-line leg, bad ids refused, cleanup asserted). M4: transition graph, stock restore, COD on delivery and scoping, 34/34 via `tx:check` (one leg from a two-customer race, dirty read blocked, `REPEATABLE READ` vs `READ COMMITTED`, a held cart line blocks the checkout, stock and rows restored) | `PROJECT-PLAN.md` §6 |
+| Implementation evidence | M1: 14 tables, 266,264 rows, setup re-runnable. M2: 3 principals, 14/14 auth probes, 7 DB refusals (`1142`) via `grant:check`. M3: mixed-farm checkout, 31/31 probes via `checkout:check` (one order, two legs, totals to the cent, five refusals writing nothing, a two-line leg, bad ids refused, cleanup asserted). M4: transition graph, stock restore, COD on delivery and scoping, 34/34 via `tx:check` (one leg from a two-customer race, dirty read blocked, `REPEATABLE READ` vs `READ COMMITTED`, a held cart line blocks the checkout, stock and rows restored) | `PROJECT-PLAN.md` §6 |
 
 ---
 
