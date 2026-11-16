@@ -153,7 +153,7 @@ Trust boundaries: the browser is untrusted. Therefore the client never supplies 
 
 ## 7. Transaction architecture
 
-### 7.1 `sp_place_order(customer_id, fulfillment, address, slots JSON, actor_id, OUT order_id)`
+### 7.1 `sp_place_order(customer_id, fulfillment, address, slots JSON, OUT order_id)`
 
 One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 
@@ -161,7 +161,7 @@ One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 2. Lock the customer's `cart` row with `FOR UPDATE`, then its lines (`SELECT COUNT(*) … FOR UPDATE`), so two checkouts by the same customer serialise and no other tab can add, edit or remove a line while the transaction runs; then read `cart_items JOIN products` — prices and quantities always come from the database, never from the request. The stock guard is what keeps two *different* customers from selling the same last unit.
 3. Group lines by `farm_id`; one leg per farm.
 4. Validate: cart non-empty; stock sufficient per line; each slot exists, belongs to that leg's farm, matches the order's fulfillment type, is active and future (FR-49/FR-51); delivery requires an address (BR-10).
-5. Insert `orders`, N `seller_orders` and N `payments`; lock the leg's product rows, then decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; snapshot `pickup_slots.fee`; remove the ordered lines from the cart.
+5. Insert the order and one leg per farm, snapshotting `pickup_slots.fee`; lock the leg's product rows, then decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; insert the leg's `order_items` with the price snapshot (Q18) and its `payments` row; remove the ordered lines from the cart.
 6. `COMMIT`. Any failure → `EXIT HANDLER` → `ROLLBACK`, no partial rows, stock unchanged.
 
 The procedure returns a signal-style error for each refusal reason rather than a partial result. Signals raised by the schema are mapped to user-facing messages by the route handler — never surfaced as stack traces (FR-74).
@@ -186,9 +186,9 @@ InnoDB default **`REPEATABLE READ`**, justified at the defense (M4, NFR-06):
 - gap/next-key locks plus `FOR UPDATE` on the cart row **and its lines**, and a stock test inside the decrementing `UPDATE`, prevent the oversell race on the last unit;
 - demonstration set: dirty read prevented; non-repeatable read avoided under `REPEATABLE READ` and visible under `READ COMMITTED`; two sessions on `stock = 1` produce exactly one leg and one rollback.
 
-The evidence is `npm run tx:check` (33/33, M4), a two-session transcript captured in one script rather than a claim (NFR-05, NFR-06): `REPEATABLE READ` keeps its snapshot while another session commits, `READ COMMITTED` shows that commit, and an uncommitted change is never visible. The same script holds an edit on one cart line, calls the checkout and gets a lock wait instead of an order, then lets the same call succeed once the edit is released. It creates its own customers, restores the seeded product's stock (42 → 42) and asserts the row counts return to 266,264.
+The evidence is `npm run tx:check` (34/34, M4), a two-session transcript captured in one script rather than a claim (NFR-05, NFR-06): `REPEATABLE READ` keeps its snapshot while another session commits, `READ COMMITTED` shows that commit, and an uncommitted change is never visible. The same script holds an edit on one cart line, calls the checkout and gets a lock wait instead of an order, then lets the same call succeed once the edit is released. It creates its own customers, restores both seeded products' stock (42/71 → 42/71) and asserts the row counts return to 266,264 — in a `finally`, so a crashed run leaves nothing behind.
 
-The product rows are locked before the guarded decrement: without that, two checkouts of the same product each hold a shared lock from the update's read phase and wait for the other's write, and InnoDB kills one of them as a deadlock — a 500 instead of the documented `409 INSUFFICIENT_STOCK`. The probe reproduces the race ten times in a row without it happening.
+The product rows are locked before the guarded decrement: without that, two checkouts of the same product each hold a shared lock from the update's read phase and wait for the other's write, and InnoDB kills one of them as a deadlock - a 500 instead of the documented `409 INSUFFICIENT_STOCK`. Ten consecutive runs of the race pass; without the pre-lock the same race deadlocked and one checkout died with `ER_LOCK_DEADLOCK`.
 
 ---
 

@@ -104,7 +104,7 @@ sequenceDiagram
     C->>UI: choose fulfillment (delivery/pickup), slot per farm, address
     UI->>API: fulfillment, address, [{farmId, slotId}]
     API->>API: validate fields, resolve session
-    API->>DB: CALL sp_place_order(customer, fulfillment, address, slots, actor, OUT order_id)
+    API->>DB: CALL sp_place_order(customer, fulfillment, address, slots, OUT order_id)
     activate DB
     Note over DB: START TRANSACTION
     DB->>DB: read cart FOR UPDATE, prices from products

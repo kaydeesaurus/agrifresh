@@ -39,12 +39,11 @@ export const POST = route(async (req) => {
   const conn = await db.getConnection();
   try {
     const cleanSlots = slots.map((s) => ({ farmId: Number(s.farmId), slotId: Number(s.slotId) }));
-    await conn.query("CALL sp_place_order(?, ?, ?, ?, ?, @order_id)", [
+    await conn.query("CALL sp_place_order(?, ?, ?, ?, @order_id)", [
       user.id,
       fulfillment,
       fulfillment === "delivery" ? address : null,
       JSON.stringify(cleanSlots),
-      user.id,
     ]);
     const [[created]] = await conn.query("SELECT @order_id AS id");
     const orderId = created.id;

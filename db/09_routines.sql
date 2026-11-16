@@ -17,7 +17,6 @@ CREATE DEFINER='agrifresh_admin'@'localhost' PROCEDURE sp_place_order(
   IN  p_fulfillment ENUM('delivery','pickup'),
   IN  p_address     VARCHAR(255),
   IN  p_slots       JSON,
-  IN  p_actor_id    BIGINT UNSIGNED,
   OUT p_order_id    BIGINT UNSIGNED
 )
 BEGIN
@@ -221,6 +220,12 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
   END IF;
 
+  -- Without an actor there is nothing to scope the leg against; refuse before the ownership check,
+  -- which would otherwise compare against NULL and fall through.
+  IF p_actor_id IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
+  END IF;
+
   -- A leg outside the caller's scope reads as missing, never as forbidden (API-SPEC NOT_FOUND).
   IF p_actor_role = 'farmer' THEN
     SELECT COUNT(*) INTO v_member
@@ -233,8 +238,8 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'NOT_FOUND';
   END IF;
 
-  -- A NULL role or target would make the condition below evaluate to NULL and fall through, so it
-  -- is refused here instead.
+  -- A NULL role or target would make the checks below evaluate to NULL and fall through, so they
+  -- are refused here instead.
   IF p_actor_role IS NULL OR p_to_status IS NULL THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ILLEGAL_TRANSITION';
   END IF;
