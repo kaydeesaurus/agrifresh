@@ -158,7 +158,7 @@ Trust boundaries: the browser is untrusted. Therefore the client never supplies 
 One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 
 1. `START TRANSACTION`.
-2. Read the customer's cart with `FOR UPDATE` — cart row, then `cart_items JOIN products … ORDER BY product_id` — so prices and quantities come from the database, never from the request.
+2. Lock the customer's `cart` row with `FOR UPDATE`, so two checkouts by the same customer cannot interleave; then read `cart_items JOIN products` — prices and quantities always come from the database, never from the request. Only the cart row is locked, not its lines (see the `shortcut:` note in `09_routines.sql`); the stock guard is what keeps two *different* customers from selling the same last unit.
 3. Group lines by `farm_id`; one leg per farm.
 4. Validate: cart non-empty; stock sufficient per line; each slot exists, belongs to that leg's farm, matches the order's fulfillment type, is active and future (FR-49/FR-51); delivery requires an address (BR-10).
 5. Insert `orders`, N `seller_orders`, their `order_items`, N `payments`; decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; snapshot `pickup_slots.fee`; remove the ordered lines from the cart.

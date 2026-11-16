@@ -58,6 +58,9 @@ BEGIN
   START TRANSACTION;
 
   -- The only row that serialises two checkouts by the same customer.
+  -- shortcut: cart_items is not locked along with the cart row, so a second tab that edits a line
+  -- inside this transaction can disagree with what is written (the guarded UPDATE below then
+  -- refuses with INSUFFICIENT_STOCK). Upgrade when M4 records the contested cases.
   SELECT id INTO v_cart_id FROM cart WHERE customer_id = p_customer_id FOR UPDATE;
   IF v_cart_id IS NULL THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'EMPTY_CART';

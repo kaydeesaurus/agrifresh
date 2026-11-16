@@ -311,11 +311,15 @@ try {
     check("the ordered lines left the cart", left.n === 0, `${left.n} lines`);
   }
 } finally {
+  let restored = true;
   for (const [id, qty] of Object.entries(originalStock)) {
     await root.query("UPDATE products SET stock_qty = ? WHERE id = ?", [qty, id]).catch(() => {});
+    const [[row]] = await root.query("SELECT stock_qty FROM products WHERE id = ?", [id]);
+    if (row?.stock_qty !== qty) restored = false;
   }
   if (customerId) await purgeCustomer(customerId);
   const after = await totalRows();
+  check("stock is back where it started", restored, `${Object.keys(originalStock).length} products checked`);
   check("row counts are back to the baseline", after === baseline, `${baseline} -> ${after}`);
   await root.end();
 }
