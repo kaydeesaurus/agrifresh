@@ -5,6 +5,7 @@
 // history that must not be touched. The procedure commits, so cleanup runs as DB_SETUP_USER
 // (root) and the script checks that the total row count is back where it started.
 import mysql from "mysql2/promise";
+import { purgeCustomer } from "./fixtures.mjs";
 
 const BASE = "http://localhost:3000";
 const PROBE_PREFIX = "checkout-probe-";
@@ -34,33 +35,6 @@ const root = await mysql.createConnection({
   password: process.env.DB_SETUP_PASSWORD ?? "",
 });
 
-// Order rows have FK children, so they are removed bottom-up.
-async function purgeCustomer(id) {
-  const [orders] = await root.query("SELECT id FROM orders WHERE customer_id = ?", [id]);
-  for (const { id: orderId } of orders) {
-    await root.query(
-      "DELETE p FROM payments p JOIN seller_orders so ON so.id = p.seller_order_id WHERE so.order_id = ?",
-      [orderId],
-    );
-    await root.query(
-      "DELETE h FROM order_status_history h JOIN seller_orders so ON so.id = h.seller_order_id WHERE so.order_id = ?",
-      [orderId],
-    );
-    await root.query(
-      "DELETE oi FROM order_items oi JOIN seller_orders so ON so.id = oi.seller_order_id WHERE so.order_id = ?",
-      [orderId],
-    );
-    await root.query("DELETE FROM seller_orders WHERE order_id = ?", [orderId]);
-    await root.query("DELETE FROM orders WHERE id = ?", [orderId]);
-  }
-  await root.query(
-    "DELETE ci FROM cart_items ci JOIN cart c ON c.id = ci.cart_id WHERE c.customer_id = ?",
-    [id],
-  );
-  await root.query("DELETE FROM cart WHERE customer_id = ?", [id]);
-  await root.query("DELETE FROM users WHERE id = ?", [id]);
-}
-
 async function totalRows() {
   const [tables] = await root.query(
     `SELECT table_name AS name FROM information_schema.tables
@@ -77,7 +51,7 @@ async function totalRows() {
 
 // A crashed earlier run must not poison this one.
 const [stale] = await root.query("SELECT id FROM users WHERE email LIKE ?", [`${PROBE_PREFIX}%`]);
-for (const { id } of stale) await purgeCustomer(id);
+for (const { id } of stale) await purgeCustomer(root, id);
 const baseline = await totalRows();
 
 const originalStock = {};
@@ -317,7 +291,7 @@ try {
     const [[row]] = await root.query("SELECT stock_qty FROM products WHERE id = ?", [id]);
     if (row?.stock_qty !== qty) restored = false;
   }
-  if (customerId) await purgeCustomer(customerId);
+  if (customerId) await purgeCustomer(root, customerId);
   const after = await totalRows();
   check("stock is back where it started", restored, `${Object.keys(originalStock).length} products checked`);
   check("row counts are back to the baseline", after === baseline, `${baseline} -> ${after}`);

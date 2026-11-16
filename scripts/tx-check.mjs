@@ -11,6 +11,7 @@
 // failed run does not leave the demo database changed.
 // Usage: npm run db:setup  (the routines must exist), then  npm run tx:check
 import mysql from "mysql2/promise";
+import { purgeCustomer } from "./fixtures.mjs";
 
 const DB = process.env.DB_NAME ?? "agrifresh";
 const connect = (user, password) =>
@@ -33,36 +34,6 @@ const check = (label, ok, detail = "") => {
 const num = (value) => Number(value);
 
 const PROBE_EMAILS = ["tx-probe-a@example.test", "tx-probe-b@example.test"];
-
-// Order rows have FK children, so they go bottom-up.
-async function purge(customerId) {
-  const [orders] = await root.query("SELECT id FROM orders WHERE customer_id = ?", [customerId]);
-  for (const { id: orderId } of orders) {
-    await root.query(
-      "DELETE p FROM payments p JOIN seller_orders so ON so.id = p.seller_order_id WHERE so.order_id = ?",
-      [orderId],
-    );
-    await root.query(
-      "DELETE oi FROM order_items oi JOIN seller_orders so ON so.id = oi.seller_order_id WHERE so.order_id = ?",
-      [orderId],
-    );
-    // The M5 trigger fills this table and its FK to seller_orders is ON DELETE RESTRICT.
-    await root.query(
-      "DELETE h FROM order_status_history h JOIN seller_orders so ON so.id = h.seller_order_id WHERE so.order_id = ?",
-      [orderId],
-    );
-    await root.query("DELETE FROM seller_orders WHERE order_id = ?", [orderId]);
-    await root.query("DELETE FROM orders WHERE id = ?", [orderId]);
-  }
-  await root.query(
-    "DELETE ci FROM cart_items ci JOIN cart c ON c.id = ci.cart_id WHERE c.customer_id = ?",
-    [customerId],
-  );
-  await root.query("DELETE FROM cart WHERE customer_id = ?", [customerId]);
-  await root.query("DELETE FROM users WHERE id = ?", [customerId]);
-  // shortcut: audit_log rows are left alone — it has no FK, so they cannot block the deletes,
-  // and how to target them depends on the M5 trigger. Revisit when the trigger lands.
-}
 
 const TABLES = ["orders", "seller_orders", "order_items", "payments", "cart", "cart_items"];
 async function counts() {
@@ -88,7 +59,7 @@ try {
   // A crashed earlier run must not poison this one.
   for (const email of PROBE_EMAILS) {
     const [stale] = await root.query("SELECT id FROM users WHERE email = ?", [email]);
-    for (const { id } of stale) await purge(id);
+    for (const { id } of stale) await purgeCustomer(root, id);
   }
   baseline = await counts();
 
@@ -228,7 +199,13 @@ try {
   check("a ready leg cannot be rejected", (await advance(fresh, "rejected", farm.farmer_id, "farmer")) === "ILLEGAL_TRANSITION");
   check("a leg that does not exist is NOT_FOUND", (await advance(999999999, "confirmed", admin.id, "admin")) === "NOT_FOUND");
   check("a missing role is refused, not let through", (await advance(fresh, "delivered", admin.id, null)) === "ILLEGAL_TRANSITION");
-  check("a missing actor cancels nothing", (await advance(walk, "cancelled", null, "customer")) === "NOT_FOUND");
+  // The hole the guard closes: no actor id, a live leg owned by the caller — and it stays live.
+  const guarded = await makeLeg(customerA);
+  check(
+    "a missing actor cancels nothing",
+    (await advance(guarded, "cancelled", null, "customer")) === "NOT_FOUND" &&
+      (await advance(guarded, "confirmed", farm.farmer_id, "farmer")) === "ok",
+  );
 
   // B. The last unit, two checkouts at once.
   const appB = await connect(process.env.DB_USER ?? "agrifresh_app", process.env.DB_PASSWORD ?? "");
@@ -319,7 +296,7 @@ try {
   // Probe rows first, then the seeded stock — on the failing path too, so a crash cannot leave the
   // demo with a sold-out product or a stray account.
   for (const id of probeIds) {
-    await purge(id).catch((err) => {
+    await purgeCustomer(root, id).catch((err) => {
       failures += 1;
       console.log(`FAIL  purge of probe customer ${id}  — ${err.sqlMessage ?? err.code}`);
     });
@@ -335,8 +312,8 @@ try {
     check("fixtures are gone (row counts back)", JSON.stringify(after) === JSON.stringify(baseline), JSON.stringify(after));
   }
   if (product) {
-    const finalStock = await stockOf();
-    const finalStock2 = await stockOf(product2);
+    const finalStock = await stockOf().catch(() => null);
+    const finalStock2 = await stockOf(product2).catch(() => null);
     check(
       "stock is back where it started",
       finalStock === stockStart && finalStock2 === stock2Start,

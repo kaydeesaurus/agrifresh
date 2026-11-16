@@ -209,6 +209,11 @@ BEGIN
 
   START TRANSACTION;
 
+  -- The M5 trigger takes the actor from this session variable (ERD.md, history.changed_by).
+  -- shortcut: it stays set on the pooled connection after COMMIT; only this procedure fires the
+  -- trigger, so nothing reads the leftover. Wipe it if a second writer ever does.
+  SET @app_actor_id = p_actor_id;
+
   SELECT so.farm_id, o.customer_id, so.status
     INTO v_farm_id, v_customer_id, v_status
   FROM seller_orders so
