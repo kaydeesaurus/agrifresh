@@ -56,8 +56,9 @@ try {
     );
     await conn.query(`USE \`${dbName}\``);
 
-    // 01..08 only: 99_benchmarks.sql is a M7 measurement run, not part of setup.
-    const files = (await readdir(dbDir)).filter((f) => /^0[1-8]_.*\.sql$/.test(f)).sort();
+    // 01..09 only: 99_benchmarks.sql is a M7 measurement run, not part of setup. Routines are
+    // 09 because their definer is created in 07 (a routine cannot name a missing user).
+    const files = (await readdir(dbDir)).filter((f) => /^0[1-9]_.*\.sql$/.test(f)).sort();
     for (const file of files) {
       const sql = await readFile(path.join(dbDir, file), "utf8");
       const started = performance.now();

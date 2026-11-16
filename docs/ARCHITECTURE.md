@@ -1,6 +1,6 @@
 # AgriFresh — System Architecture
 
-**Status: design only.** No application code or database exists in this repository (2026-11-14). Everything here is an approved Lead ruling (`Q1`–`Q31`), a consequence derived from `REQUIREMENTS.md`/`ERD.md`, or explicitly marked **Proposed** (implementation detail that does not change requirements).
+**Status: design; implemented through M3** (M1 schema and seed, M2 auth and grants, M3 catalog, cart and checkout). Everything here is an approved Lead ruling (`Q1`–`Q31`), a consequence derived from `REQUIREMENTS.md`/`ERD.md`, or explicitly marked **Proposed** (implementation detail that does not change requirements).
 
 Index and authority order: [`README.md`](README.md). Requirements: [`REQUIREMENTS.md`](REQUIREMENTS.md). Schema: [`ERD.md`](ERD.md). Plan and rulings: [`PROJECT-PLAN.md`](PROJECT-PLAN.md). Routes: [`API-SPEC.md`](API-SPEC.md). Flows: [`APP-FLOWS.md`](APP-FLOWS.md). Interface: [`DESIGN.md`](DESIGN.md). Rules: [`CONVENTIONS.md`](CONVENTIONS.md).
 
@@ -155,7 +155,7 @@ Trust boundaries: the browser is untrusted. Therefore the client never supplies 
 
 ### 7.1 `sp_place_order(customer_id, fulfillment, address, slots JSON, actor_id, OUT order_id)`
 
-One call performs the whole checkout (Q20, M4, FR-27/FR-28):
+One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 
 1. `START TRANSACTION`.
 2. Read the customer's cart with `FOR UPDATE` — cart row, then `cart_items JOIN products … ORDER BY product_id` — so prices and quantities come from the database, never from the request.
@@ -202,7 +202,7 @@ Each rubric feature must be used by a live screen or report (FR-71) — not a to
 | `v_product_popularity` | view | popular-products report (FR-66, BR-26) — view-only reporting principal cannot read `order_items` (Q25) | M6 |
 | `fn_leg_total(leg_id)` | function | order detail, reports | M6 |
 | `fn_farm_revenue(farm_id, from, to)` | function | farmer/admin reports (FR-68) | M6 |
-| `sp_place_order` | procedure | checkout (FR-27) | M4 |
+| `sp_place_order` | procedure | checkout (FR-27) | M3 |
 | `sp_advance_leg` | procedure | leg management (FR-34/35/36/40/41) | M4 |
 | `trg_items_farm_match` | trigger | cross-farm item guard (BR-08) | M5 |
 | `trg_order_status_audit` | trigger | history + `audit_log` (FR-37/72) | M5 |
@@ -264,13 +264,13 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 
 | Attribute | Target | Mechanism | Evidence | Status |
 |---|---|---|---|---|
-| Integrity (NFR-04) | No leg without items, payment and stock decrement | `sp_place_order` + `EXIT HANDLER` | forced-failure row counts | NOT RUN |
+| Integrity (NFR-04) | No leg without items, payment and stock decrement | `sp_place_order` + `EXIT HANDLER` | five refusals in `checkout:check`, each leaving the order count and stock unchanged | PASSED (M3) |
 | Concurrency (NFR-05) | No oversell; loser gets a clear error | `FOR UPDATE` + `REPEATABLE READ` | two-session transcript | NOT RUN |
-| Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `SHOW GRANTS`, refused statements, injection test | NOT RUN |
+| Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
 | Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
 | Auditability (NFR-08) | Every status change attributable | trigger + `audit_log` | rows written by a raw CLI `UPDATE` | NOT RUN |
 | Schema fidelity (NFR-09) | Deployed schema = ERD | `01_schema.sql` is the only DDL | `SHOW CREATE TABLE` vs the ERD slide | NOT RUN |
 | Usability (NFR-11..13) | Legible, labelled, error-shown-early UI | route-handler validation + field errors | demo walkthrough | NOT RUN |
-| Reproducibility (NFR-15) | One command rebuilds a demo-ready DB | `db:setup` + deterministic seed | fresh-database run | NOT RUN |
+| Reproducibility (NFR-15) | One command rebuilds a demo-ready DB | `db:setup` + deterministic seed | repeated `db:setup` runs returning 266,264 rows in M1–M3 | PASSED (M1) |
 
 No row above may be claimed as passed before the cited artifact exists.

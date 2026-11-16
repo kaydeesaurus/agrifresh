@@ -2,6 +2,46 @@ import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ApiError, isDuplicate, jsonBody, route } from "@/lib/http";
 
+// S1. The bookable windows of one farm: active and not yet started (FR-49, FR-51). Capacity is
+// informational only and is never decremented (OI-5). Public, like the catalog.
+export const GET = route(async (req) => {
+  const params = new URL(req.url).searchParams;
+  const farmId = Number(params.get("farmId"));
+  const type = params.get("type");
+  const date = params.get("date");
+
+  if (!Number.isInteger(farmId) || farmId < 1) {
+    throw new ApiError(400, "VALIDATION_ERROR", "farmId is required.", { farmId: "Required." });
+  }
+  if (type && !["delivery", "pickup"].includes(type)) {
+    throw new ApiError(400, "VALIDATION_ERROR", "type is delivery or pickup.", { type: "delivery or pickup." });
+  }
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new ApiError(400, "VALIDATION_ERROR", "date must be YYYY-MM-DD.", { date: "YYYY-MM-DD." });
+  }
+
+  const [rows] = await db.query(
+    `SELECT id, type, slot_date, start_time, end_time, fee, capacity
+     FROM pickup_slots
+     WHERE farm_id = ? AND is_active = 1 AND TIMESTAMP(slot_date, start_time) > NOW()
+       ${type ? "AND type = ?" : ""}${date ? " AND slot_date = ?" : ""}
+     ORDER BY slot_date, start_time, type`,
+    [farmId, ...(type ? [type] : []), ...(date ? [date] : [])],
+  );
+
+  return Response.json(
+    rows.map((r) => ({
+      id: r.id,
+      type: r.type,
+      slotDate: r.slot_date,
+      startTime: r.start_time,
+      endTime: r.end_time,
+      fee: r.fee,
+      capacity: r.capacity,
+    })),
+  );
+});
+
 // F2. Farmer or admin only. A farmer may only add a window to a farm they belong to; another
 // farm's id is 404, not 403, so the response never confirms the farm exists (FR-62).
 export const POST = route(async (req) => {

@@ -13,7 +13,8 @@
     "db:setup": "node --env-file-if-exists=.env scripts/db-setup.mjs",
     "db:counts": "node --env-file-if-exists=.env scripts/db-setup.mjs --counts",
     "auth:check": "node --env-file-if-exists=.env scripts/auth-check.mjs",
-    "grant:check": "node --env-file-if-exists=.env scripts/grant-check.mjs"
+    "grant:check": "node --env-file-if-exists=.env scripts/grant-check.mjs",
+    "checkout:check": "node --env-file-if-exists=.env scripts/checkout-check.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

@@ -9,10 +9,11 @@ export default function RootLayout({ children }) {
       <body
         style={{
           fontFamily: "system-ui, sans-serif",
-          maxWidth: "40rem",
-          margin: "3rem auto",
+          maxWidth: "64rem",
+          margin: "2rem auto",
           padding: "0 1rem",
           lineHeight: 1.5,
+          color: "#1f2a1d",
         }}
       >
         {children}

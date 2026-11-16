@@ -1,6 +1,6 @@
 # AgriFresh — Development Conventions
 
-**Status: M1–M2 implemented** — these rules bind the code in `db/`, `lib/` and `app/` (2026-11-15). Each rule is labelled:
+**Status: M1–M3 implemented** — these rules bind the code in `db/`, `lib/` and `app/` (2026-11-16). Each rule is labelled:
 
 - **Approved** — follows from a Lead ruling, a requirement, or the rubric. Cannot be changed without a ruling.
 - **Proposed default** — an implementation choice with no requirement behind it. May be changed freely, provided requirements and evidence stay intact.

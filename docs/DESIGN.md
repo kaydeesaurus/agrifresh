@@ -1,6 +1,6 @@
 # AgriFresh — Interface Design
 
-Status: **approved for build**, nothing implemented. Screens, copy and tokens are fixed by the Lead's rulings **D-1…D-8** (recorded as Q30 in `PROJECT-PLAN.md` §10); everything else here is a design proposal that build may refine without re-approval.
+Status: **approved for build**; the catalog, cart and checkout screens are implemented (M3), the rest are not. Screens, copy and tokens are fixed by the Lead's rulings **D-1…D-8** (recorded as Q30 in `PROJECT-PLAN.md` §10); everything else here is a design proposal that build may refine without re-approval.
 
 What this document owns: screen inventory and page routes, navigation and shells, wireframes, components and their states, interaction states, user-facing copy, visual tokens, responsive rules, accessibility targets.
 What it does **not** own — cite, never restate: requirements (`REQUIREMENTS.md`), schema (`ERD.md`), endpoints (`API-SPEC.md` C1…), journeys and the leg state machine (`APP-FLOWS.md` AF-1…AF-9), coding rules (`CONVENTIONS.md`).
@@ -132,7 +132,7 @@ Staff shell (farmer | admin)
 ```
 
 - Card: 4:3 image (`image_url`, else a deterministic placeholder), name (2-line clamp), farm name, price/unit, stock figure, stepper, Add.
-- Description opens in a **"Details" disclosure inside the card** — no product route (T-1). The disclosure renders the description already present in the catalog payload; `GET /api/products/{id}` has no page consumer in v1.
+- Description opens in a **"Details" disclosure inside the card** — no product route (T-1, Q30). The disclosure renders the description already present in the catalog payload.
 - Stock `0` → stepper and Add disabled with an "Unavailable" label; the card stays visible so FR-11's stock field renders for every product.
 - 24 per page (D-7), server-rendered. Category chips are links that reset to page 1 — they work without client JS and they are the parameterised input used for the injection test (plan M2).
 - Retired products and inactive farms are absent (FR-13, FR-45).

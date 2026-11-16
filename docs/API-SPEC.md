@@ -1,6 +1,6 @@
 # AgriFresh — HTTP API Specification
 
-**Status: Proposed.** No route handlers exist in this repository (2026-11-14). This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1 (2026-11-16). This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
 
 **Binding constraints that this contract must satisfy**
 
@@ -91,12 +91,11 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | A4 | POST | `/api/auth/logout` | any | End the session | FR-07 |
 | A5 | GET | `/api/auth/session` | any | Current user, role, member farms | FR-05 |
 | C1 | GET | `/api/products` | public | Catalog list (active products, active farms) | FR-11, FR-13, FR-14 |
-| C2 | GET | `/api/products/{id}` | public | Product detail | FR-11 |
 | K1 | GET | `/api/cart` | customer | Cart with line and cart totals | FR-18, FR-20 |
 | K2 | POST | `/api/cart/items` | customer | Add a product or increase its quantity | FR-15, FR-21 |
 | K3 | PATCH | `/api/cart/items/{productId}` | customer | Change a line's quantity | FR-16 |
 | K4 | DELETE | `/api/cart/items/{productId}` | customer | Remove a line | FR-17 |
-| S1 | GET | `/api/farms/{farmId}/slots` | customer | Bookable slots for a farm | FR-49, FR-51 |
+| S1 | GET | `/api/slots` | customer | Bookable slots for a farm (`?farmId=`) | FR-49, FR-51 |
 | O1 | POST | `/api/orders` | customer | Checkout the cart | FR-23–FR-32 |
 | O2 | GET | `/api/orders` | customer, admin | Order history (own / all), newest first | FR-59, FR-62 |
 | O3 | GET | `/api/orders/{id}` | customer, admin | Order detail with per-leg status | FR-60, FR-61, FR-63 |
@@ -159,10 +158,6 @@ Role is always `customer`; a `role` field in the body is ignored (FR-08).
 - Farm name is always present on the card (FR-14).
 - Public: browsing needs no session; adding to the cart does (FR-22).
 
-### C2 · `GET /api/products/{id}`
-
-Same item shape, single object. `404` when retired or its farm is inactive (FR-45).
-
 ---
 
 ## 7. Cart (customer only)
@@ -196,7 +191,7 @@ Totals are computed from live `products` values, never stored (Q18, FR-18).
 
 ## 8. Slots (customer read)
 
-### S1 · `GET /api/farms/{farmId}/slots?type=delivery|pickup&date=YYYY-MM-DD`
+### S1 · `GET /api/slots?farmId=&type=delivery|pickup&date=YYYY-MM-DD`
 
 `200` → `[{ id, type, slotDate, startTime, endTime, fee, capacity }]`, filtered to `is_active = 1` and future windows of that farm (FR-49, FR-51). `capacity` is informational and is never decremented (out of scope, `ERD.md` OI-5). A farm with no active future slot cannot be checked out — a stated consequence of `slot_id NOT NULL` (Q22).
 
@@ -273,7 +268,7 @@ Every accepted transition writes old/new/actor/time through the trigger (FR-37) 
 
 `{ "farmId": 3, "categoryId": 2, "name": "Kangkong", "description": "...", "unit": "bundle", "price": "15.00", "stockQty": 40, "imageUrl": "/produce/kangkong.jpg" }`
 
-`201` → product. A farmer may only target a farm they are a member of (FR-46); admin any (FR-39). Appears in the catalog immediately (FR-43). `201` body is the same shape as C2.
+`201` → product. A farmer may only target a farm they are a member of (FR-46); admin any (FR-39). Appears in the catalog immediately (FR-43). `201` body is the same item shape as C1.
 
 ### P2 · `PATCH /api/products/{id}` (farmer, admin)
 
