@@ -1,6 +1,6 @@
 # AgriFresh — HTTP API Specification
 
-**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1 (2026-11-16). This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17). This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
 
 **Binding constraints that this contract must satisfy**
 
@@ -260,7 +260,7 @@ Order detail with per-leg status, as-ordered line prices, slot, fee, payment sta
 
 Every accepted transition writes old/new/actor/time through the trigger (FR-37) and applies the stock/payment consequences (FR-40, FR-41, BR-13, BR-24). Anything else → `409 ILLEGAL_TRANSITION`. `rejected`, `cancelled`, `delivered` are terminal (BR-03).
 
-`sp_advance_leg` exists as of M4 and enforces this table; the HTTP route above is M5, so no caller reaches it yet.
+`sp_advance_leg` enforces this table and `POST /api/legs/{id}/transitions` (L3) calls it; the procedure landed in M4, the route in M5.
 
 ---
 

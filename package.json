@@ -15,7 +15,8 @@
     "auth:check": "node --env-file-if-exists=.env scripts/auth-check.mjs",
     "grant:check": "node --env-file-if-exists=.env scripts/grant-check.mjs",
     "checkout:check": "node --env-file-if-exists=.env scripts/checkout-check.mjs",
-    "tx:check": "node --env-file-if-exists=.env scripts/tx-check.mjs"
+    "tx:check": "node --env-file-if-exists=.env scripts/tx-check.mjs",
+    "legs:check": "node --env-file-if-exists=.env scripts/leg-check.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

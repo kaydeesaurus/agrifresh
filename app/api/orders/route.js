@@ -1,6 +1,14 @@
 import { requireRole } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ApiError, jsonBody, route } from "@/lib/http";
+import { listOrders } from "@/lib/legs";
+
+// O2. The caller's own orders, newest first; an admin sees all (FR-39, Q7).
+export const GET = route(async () => {
+  const user = await requireRole("customer", "admin");
+  return Response.json({ orders: await listOrders(user) });
+});
+
 
 // Documented refusals raised by sp_place_order (API-SPEC §3). Anything else is an unexpected 500
 // and its detail stays in the server log (FR-74).

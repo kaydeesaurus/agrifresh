@@ -1,6 +1,6 @@
 # AgriFresh — Application Flows
 
-**Status: design; the customer path is implemented through M3** (catalog, cart, checkout, slots). The staff flows and order history/detail are not built yet. Flows are derived from `REQUIREMENTS.md` (FR/BR ids) and the rulings in `PROJECT-PLAN.md` §10; screen-level layout is **Proposed** and carries no requirement.
+**Status: implemented through M5.** Customer path (catalog, cart, checkout, slots, own orders) and staff leg management (queue, detail, transitions, cancel) are built; reports (M6) are not. Flows are derived from `REQUIREMENTS.md` (FR/BR ids) and the rulings in `PROJECT-PLAN.md` §10; screen-level layout is **Proposed** and carries no requirement.
 
 Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · [`ERD.md`](ERD.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`API-SPEC.md`](API-SPEC.md) · [`DESIGN.md`](DESIGN.md) · [`CONVENTIONS.md`](CONVENTIONS.md)
 

@@ -34,6 +34,8 @@ export default async function Home({ searchParams }) {
         <strong>AgriFresh ▸ Catalog</strong>
         <nav style={{ display: "flex", gap: 12, alignItems: "baseline" }}>
           {user?.role === "customer" && <Link href="/cart">Cart</Link>}
+          {user?.role === "customer" && <Link href="/orders">Orders</Link>}
+          {(user?.role === "farmer" || user?.role === "admin") && <Link href="/staff/legs">Legs</Link>}
           {user ? (
             <>
               <span>

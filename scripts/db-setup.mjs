@@ -56,9 +56,10 @@ try {
     );
     await conn.query(`USE \`${dbName}\``);
 
-    // 01..09 only: 99_benchmarks.sql is a M7 measurement run, not part of setup. Routines are
-    // 09 because their definer is created in 07 (a routine cannot name a missing user).
-    const files = (await readdir(dbDir)).filter((f) => /^0[1-9]_.*\.sql$/.test(f)).sort();
+    // 01..10 only: 99_benchmarks.sql is a M7 measurement run, not part of setup. Routines are
+    // 09 because their definer is created in 07 (a routine cannot name a missing user); the
+    // triggers are 10 so they see the seeded rows.
+    const files = (await readdir(dbDir)).filter((f) => /^(0[1-9]|10)_.*\.sql$/.test(f)).sort();
     for (const file of files) {
       const sql = await readFile(path.join(dbDir, file), "utf8");
       const started = performance.now();

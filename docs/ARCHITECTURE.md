@@ -174,7 +174,7 @@ Built 2026-11-16 (M4). Owns the entire transition graph (BR-01–03) and the sto
 - a leg outside the caller's scope reads as `NOT_FOUND`, never as `FORBIDDEN`, so the procedure never confirms that someone else's leg exists (API-SPEC §3);
 - returns quantities to stock on `rejected` and on customer `cancelled` (FR-40, FR-41, BR-13);
 - sets payment state on `delivered` (`paid` + `paid_at`, BR-24, Q24, Q33);
-- the before/after row is written by trigger, not by the app (FR-37, Q26) — that trigger is M5, so no history row exists yet.
+- the before/after row is written by trigger, not by the app (FR-37, Q26) — `trg_order_status_audit`, added in M5, writes it; the procedure writes neither `order_status_history` nor `audit_log`.
 
 Customer cancellation is a transition, not a second procedure (Q11) — this keeps one owner for the graph.
 
@@ -272,7 +272,7 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 | Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart row and its lines + `REPEATABLE READ` | `tx:check` (M4): two sessions on `stock = 1` → one leg, one `INSUFFICIENT_STOCK`, stock 0; dirty read blocked; `REPEATABLE READ` vs `READ COMMITTED`; a held cart line blocks the checkout | PASSED (M4) |
 | Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
 | Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
-| Auditability (NFR-08) | Every status change attributable | trigger + `audit_log` | rows written by a raw CLI `UPDATE` | NOT RUN |
+| Auditability (NFR-08) | Every status change attributable | `trg_order_status_audit` + `@app_actor_id` | `legs:check` (M5): one history and one `audit_log` row per change, naming the farmer and the customer; a raw CLI `UPDATE` leaves a NULL actor | PASSED (M5) |
 | Schema fidelity (NFR-09) | Deployed schema = ERD | `01_schema.sql` is the only DDL | `SHOW CREATE TABLE` vs the ERD slide | NOT RUN |
 | Usability (NFR-11..13) | Legible, labelled, error-shown-early UI | route-handler validation + field errors | demo walkthrough | NOT RUN |
 | Reproducibility (NFR-15) | One command rebuilds a demo-ready DB | `db:setup` + deterministic seed | repeated `db:setup` runs returning 266,264 rows in M1–M3 | PASSED (M1) |

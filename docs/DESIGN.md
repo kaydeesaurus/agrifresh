@@ -1,6 +1,6 @@
 # AgriFresh — Interface Design
 
-Status: **approved for build**; the catalog, cart and checkout screens are implemented (M3), the rest are not. Screens, copy and tokens are fixed by the Lead's rulings **D-1…D-8** (recorded as Q30 in `PROJECT-PLAN.md` §10); everything else here is a design proposal that build may refine without re-approval.
+Status: **approved for build**; the catalog, cart, checkout, customer order and staff leg screens are implemented (M3, M5), the rest are not. Screens, copy and tokens are fixed by the Lead's rulings **D-1…D-8** (recorded as Q30 in `PROJECT-PLAN.md` §10); everything else here is a design proposal that build may refine without re-approval.
 
 What this document owns: screen inventory and page routes, navigation and shells, wireframes, components and their states, interaction states, user-facing copy, visual tokens, responsive rules, accessibility targets.
 What it does **not** own — cite, never restate: requirements (`REQUIREMENTS.md`), schema (`ERD.md`), endpoints (`API-SPEC.md` C1…), journeys and the leg state machine (`APP-FLOWS.md` AF-1…AF-9), coding rules (`CONVENTIONS.md`).
