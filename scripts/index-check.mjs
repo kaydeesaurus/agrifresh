@@ -1,9 +1,10 @@
-// M7 evidence, re-runnable: the nine candidate indexes (plan 6, Q28) measured on the seeded
+// M7 evidence, re-runnable: the nine candidate indexes (plan §6, Q28) measured on the seeded
 // dataset by turning them invisible and back, so the before/after table is generated rather than
 // typed. Invisible indexes still maintain themselves and satisfy foreign keys; the optimizer just
 // stops using them, which is the only way to get a "before" without dropping an FK's index.
 // Small tables are reported by plan shape; only their row count is claimed, never a speed-up.
 // Usage: npm run indexes:check   (needs db:setup; ALTERs indexes, so it connects as root)
+// A run takes about five minutes: the dormant-customers panel alone is ~36 s in the before phase.
 import mysql from "mysql2/promise";
 
 const DB = process.env.DB_NAME ?? "agrifresh";
@@ -27,7 +28,12 @@ const INDEXES = [
   ["audit_log", "idx_audit_created"],
 ];
 
-const FARMER = 2; // farmer01, the one account with two farms
+// farmer01 owns two farms, the case the queue's IN-subquery has to handle. Resolved by shape, so a
+// reseed cannot silently point the probe at an account with no farms.
+const [[farmer]] = await root.query(
+  `SELECT user_id FROM farm_members GROUP BY user_id ORDER BY COUNT(*) DESC, user_id LIMIT 1`,
+);
+const FARMER = farmer.user_id;
 const CUSTOMER = 12;
 const FARM = 1;
 const LEG = 1;
@@ -229,8 +235,14 @@ const planOf = async ({ sql, params }) => {
   return row.EXPLAIN.split("\n");
 };
 
-// The root operator only: the whole tree is 10-20 lines per query and the table stops being read.
-const show = (plan) => plan[0].replace(/^\s*->\s*/, "").trim();
+// The root operator is usually a Limit and says nothing about access, so print the lines that name
+// a scan or an index lookup instead - that is the evidence the rubric asks for, and it is what a
+// screenshot has to show.
+const ACCESS = /(Table scan on|Index lookup on|Index scan on|Covering index|Single-row index lookup)/;
+const show = (plan) => {
+  const lines = plan.map((l) => l.replace(/^\s*->\s*/, "").trim()).filter((l) => ACCESS.test(l));
+  return lines.length ? lines.slice(0, 4).join("  |  ") : plan[0].replace(/^\s*->\s*/, "").trim();
+};
 
 const timeOf = async ({ sql, params }) => {
   // The EXPLAIN ANALYZE above already executed the query, so the first timed run is warm.
@@ -287,12 +299,11 @@ QUERIES.forEach((q, i) => {
 QUERIES.forEach((q, i) => {
   if (!q.expect) return;
   const [alias, table, keys] = q.expect;
-  const tree = after[i].plan.join("\n");
-  check(
-    `${q.label} reads ${table} by index`,
-    (Array.isArray(keys) ? keys : [keys]).some((k) => tree.includes(`on ${alias} using ${k}`)),
-    after[i].plan[0].trim(),
-  );
+  const list = Array.isArray(keys) ? keys : [keys];
+  const used = (phase) => list.some((k) => phase.join("\n").includes(`on ${alias} using ${k}`));
+  check(`${q.label} reads ${table} by index`, used(after[i].plan), show(after[i].plan));
+  // The premise of the whole table: an invisible index must not be used, or "before" is a lie.
+  check(`${q.label} cannot use ${table}'s index while it is invisible`, !used(before[i].plan));
 });
 for (const [table, index] of INDEXES) {
   const [[row]] = await root.query(

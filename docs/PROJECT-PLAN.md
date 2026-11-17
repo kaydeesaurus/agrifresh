@@ -166,35 +166,35 @@ Not built: S10–S12 and S14 are out of v1 (Q35), S15 remains the one declared g
 **M7 — Indexing + before/after measurement** (~1 day) — rubric Indexing 10%
 Candidate indexes: `seller_orders(farm_id, status, created_at)`, `orders(customer_id, created_at)`, `order_items(product_id)`, `order_status_history(seller_order_id, changed_at)`, `audit_log(created_at)`, `farm_members(user_id)`, `pickup_slots(farm_id, is_active, slot_date)`, `products(is_active, farm_id)`, `products(category_id)` (Q28, structural). No separate `seller_orders(order_id)` index — `UQ(order_id, farm_id)` already serves that prefix.
 
-**Status: implemented 2026-11-17 — PASSED.** All nine indexes already existed: Q28 made them structural, so `01_schema.sql` created them with the tables and there was nothing to add. What was missing was the measurement — M6 shipped page timings only — and the only honest "before" for an existing index is the same queries without it. `npm run indexes:check` sets each index `INVISIBLE`, runs `ANALYZE TABLE`, records `EXPLAIN ANALYZE` and a warm best-of-two timing for 17 of the app's own queries, then sets them `VISIBLE` and repeats. Invisible, not dropped: MySQL refuses to drop an index a foreign key depends on (`ER_DROP_INDEX_FK`), while an invisible index is still maintained and still satisfies the FK — only the optimizer stops using it. The script asserts that every index it flipped is visible again at the end, so an interrupted run cannot leave the demo schema unindexed. The table below is that script's output, not typed by hand.
+**Status: implemented 2026-11-17 — PASSED.** All nine indexes already existed: Q28 made them structural, so `01_schema.sql` created them with the tables and there was nothing to add. What was missing was the measurement — M6 shipped page timings only — and the only honest "before" for an existing index is the same queries without it. `npm run indexes:check` sets each index `INVISIBLE`, runs `ANALYZE TABLE`, records `EXPLAIN ANALYZE` and a warm best-of-two timing for 17 queries (16 the app runs, plus the audit range for the unbuilt S15), then sets them `VISIBLE` and repeats. Invisible, not dropped: MySQL refuses to drop an index a foreign key depends on (`ER_DROP_INDEX_FK`), while an invisible index is still maintained and still satisfies the FK — only the optimizer stops using it. The script asserts that every index it flipped is visible again at the end, that no index is used while it is invisible (so the "before" column is measured, not assumed), and restores them in a `finally` on error; only a hard kill (Ctrl-C, no JS unwind) leaves them invisible until the next run. The table below is that script's output, not typed by hand — including the plan column, which prints the access-path lines rather than the root `Limit`.
 
 Row counts at probe time: orders 20,000; seller_orders 30,000; order_items 60,000; order_status_history 116,595; pickup_slots 4,220; products 400; farm_members 11; audit_log 60.
 
 | Query (screen) | Before | After | Plan before → after |
 |---|---|---|---|
-| dormant-customers panel (S13) | 36,354 ms | 87 ms | `orders` full scan per customer → `ref(idx_orders_customer_date)` twice |
-| leg history (S9) | 80 ms | 1 ms | `order_status_history` scan → `ref(idx_history_leg_date)` |
-| orders for one customer (O2) | 15 ms | 1 ms | `orders` scan → `ref(idx_orders_customer_date)` |
-| queue, farm + status (L1) | 28 ms | 2 ms | `seller_orders` scan → `ref(idx_legs_farm_status_date)` |
-| never-ordered panel (S13) | 54 ms | 25 ms | `order_items` index scan → `ref(idx_items_product)` |
-| queue, farmer01 (L1) | 229 ms | 221 ms | `seller_orders` PK index scan → `ref(idx_legs_farm_status_date)` |
-| queue, admin unfiltered (L1) | 1,191 ms | 1,223 ms | unchanged: `orders` scan, legs by `uq_legs_order_farm` |
-| orders, admin newest 50 (O2) | 18 ms | 19 ms | scan → scan (no `created_at` index, and none needed) |
-| catalog page 1 / by farm / by category (C1) | 4 / 1 / 3 ms | 3 / 1 / 3 ms | products `ref(fk_products_farm)` → `ref(idx_products_active_farm)` |
-| future slots (checkout) | 2 ms | 2 ms | `ref(uq_slots_window)` → `ref(idx_slots_farm_active_date)` |
-| low-stock panel (S13) | 2 ms | 2 ms | products scan, both |
-| R2 leg list (S13) | 1,101 ms | 1,082 ms | unchanged view aggregate |
-| R3 popular (S13) | 1,982 ms | 2,556 ms | unchanged aggregate; join order now starts at `users` |
-| best-seller-per-farm panel (S13) | 662 ms | 742 ms | unchanged derived aggregates |
-| audit range (S15, not built) | 2 ms | 1 ms | `audit_log` scan, both |
+| dormant-customers panel (S13) | 36,154 ms | 76 ms | two `orders` table scans (one per customer) → two covering `idx_orders_customer_date` lookups |
+| leg history (S9) | 82 ms | 1 ms | `order_status_history` scan of 116,595 rows → `idx_history_leg_date` lookup |
+| orders for one customer (O2) | 16 ms | 1 ms | `orders` table scan → `idx_orders_customer_date` lookup, reverse |
+| queue, farm + status (L1) | 30 ms | 2 ms | `seller_orders` scan of 30,000 → `idx_legs_farm_status_date` lookup with index condition |
+| never-ordered panel (S13) | 52 ms | 23 ms | covering scan of the `order_items` PK (60,000) → `idx_items_product` lookup |
+| queue, farmer01 (L1) | 232 ms | 230 ms | `seller_orders` scan → `idx_legs_farm_status_date`; the grouped aggregate still reads all 6,000 legs |
+| queue, admin unfiltered (L1) | 1,109 ms | 1,210 ms | `orders`→legs scan → `users`→`orders`(`idx_orders_customer_date`)→legs: a different join order, same cost |
+| orders, admin newest 50 (O2) | 19 ms | 19 ms | scan → scan (no `created_at` index, and none needed) |
+| catalog page 1 / by farm / by category (C1) | 3 / 1 / 3 ms | 3 / 1 / 2 ms | `fk_products_farm` lookup → `idx_products_active_farm` lookup, in the category query too |
+| future slots (checkout) | 2 ms | 2 ms | `uq_slots_window` (farm prefix) → `idx_slots_farm_active_date` |
+| low-stock panel (S13) | 2 ms | 2 ms | `products` scan, both |
+| R2 leg list (S13) | 1,037 ms | 1,053 ms | unchanged: scan of `v_leg_summary`, 30,000 legs |
+| R3 popular (S13) | 1,976 ms | 2,181 ms | unchanged: scan of `v_product_popularity`, 37,224 rows |
+| best-seller-per-farm panel (S13) | 593 ms | 595 ms | unchanged derived aggregates |
+| audit range (S15, not built) | 2 ms | 1 ms | `audit_log` scan, both (60 rows) |
 
-The wins are lookup paths. The dormant-customers panel was the extreme case: the correlated `MAX(o.created_at)` per customer and the 30-day `NOT EXISTS` were each a full scan of `orders` for every one of 5,000 customers, so the panel cost 36 s; with `idx_orders_customer_date` both become point lookups and it costs 87 ms. The same index takes a customer's own order list from 15 ms to 1 ms and the leg history from 80 ms to 1 ms.
+The wins are lookup paths. The dormant-customers panel was the extreme case: the correlated `MAX(o.created_at)` per customer and the 30-day `NOT EXISTS` were each a full scan of `orders` for every one of 5,000 customers, so the panel cost 36 s; with `idx_orders_customer_date` both become covering lookups and it costs 76 ms. The same index takes a customer's own order list from 16 ms to 1 ms and the leg history from 82 ms to 1 ms.
 
-The reports do not improve, and that is the finding rather than a failed measurement: R2 is 1.10 → 1.08 s and R3 1.98 → 2.56 s because their cost is aggregating 30,000 legs and 60,000 order lines through the views (the derived-table rewrites from M6), not fetching rows. R3's after-plan starts from `users` and walks the new orders index, which is slightly worse for it; the index is still right for O2 and the S13 panels, so it stays and the regression is reported instead of smoothed over.
+The reports do not improve, and that is the finding rather than a failed measurement: R2 is 1,037 → 1,053 ms and R3 1,976 → 2,181 ms because their cost is aggregating 30,000 legs and 60,000 order lines through the views (the derived-table rewrites from M6), not fetching rows. R3 also flapped: an earlier run of the same script had it at 2,556 ms with a `users`-first join order, and this run's plans are identical to the unindexed ones — the optimizer's choice is unstable at this size, which is another reason not to tune against a single number. No index is added or removed for it.
 
-The unfiltered admin queue is unchanged (1,191 → 1,223 ms) for the same structural reason: `GROUP BY` over every leg and the sort have to be computed before `LIMIT 100` can apply, so there is nothing for an index to skip. The farmer's queue is also unchanged in time (229 → 221 ms) although its plan improves from a primary-index scan to `ref(idx_legs_farm_status_date)` — the aggregate dominates the access path, which is exactly why a plan change is not a speed claim.
+The unfiltered admin queue is unchanged (1,109 → 1,210 ms) for the same structural reason: `GROUP BY` over every leg and the sort have to be computed before `LIMIT 100` can apply, so there is nothing for an index to skip. The farmer's queue is also unchanged in time (232 → 230 ms) although its plan improves from a full scan of `seller_orders` to a `ref` lookup — the aggregate dominates the access path, which is exactly why a plan change is not a speed claim.
 
-Two more numbers that decided against work: the admin order list (`ORDER BY created_at DESC LIMIT 50`) scans 20,000 rows in 18 ms, so `orders(created_at)` was not added — the measurement removed an index rather than justifying one; and `products` at 400 rows is 1–4 ms in every shape, where the category listing picks `idx_products_active_farm` anyway, so `idx_products_category` stays on Q28's authority, not on a measured delta. `farm_members` (11 rows) goes from an index scan to `ref(idx_members_user)`; `pickup_slots` (4,220 rows) was already a `ref` through `uq_slots_window`, whose first column is `farm_id`, so the composite buys the `is_active`/`slot_date` shape and not a timing; `audit_log` (60 rows) scans either way and is kept for S15.
+Two more numbers that decided against work: the admin order list (`ORDER BY created_at DESC LIMIT 50`) scans 20,000 rows in 19 ms, so `orders(created_at)` was not added — the measurement removed a candidate index rather than justifying one; and `products` at 400 rows is 1–3 ms in every shape, where the category listing picks `idx_products_active_farm` anyway, so `idx_products_category` stays on Q28's authority, not on a measured delta. `farm_members` (11 rows) goes from a primary-index scan to `ref(idx_members_user)`; `pickup_slots` (4,220 rows) was already an index lookup through `uq_slots_window`, whose first column is `farm_id`, so the composite buys the `is_active`/`slot_date` shape and not a timing; `audit_log` (60 rows) scans either way and is kept for S15.
 
 Done when: the before/after table is filled with real numbers from the seeded dataset (not guesses) — done; re-run with `npm run indexes:check`.
 
