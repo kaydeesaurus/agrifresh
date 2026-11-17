@@ -374,7 +374,7 @@ Written **only** by the trigger; `INSERT`/`UPDATE`/`DELETE` revoked from the app
 | `idx_orders_customer_date` | `orders (customer_id, created_at)` | customer order history | measurable (≈20k) |
 | `idx_items_product` | `order_items (product_id)` | popular products, never-ordered subquery | measurable (≈60k) |
 | `idx_history_leg_date` | `order_status_history (seller_order_id, changed_at)` | leg timeline (FR-37) | measurable |
-| `idx_audit_created` | `audit_log (created_at)` | audit browsing at the defense | measurable |
+| `idx_audit_created` | `audit_log (created_at)` | audit browsing at the defense (S15, not built) | structural — 60 rows at seed, so it scans either way; kept for the log's future size |
 | `idx_members_user` | `farm_members (user_id)` | farm-scoping subquery on every farmer/admin request | structural — justify by `EXPLAIN` type |
 | `idx_slots_farm_active_date` | `pickup_slots (farm_id, is_active, slot_date)` | checkout slot picker (FR-49/51) | structural |
 | `uq_legs_order_farm` | `seller_orders (order_id, farm_id)` UQ | order detail and leg listing; also serves the `order_id` prefix — why no separate `seller_orders(order_id)` index exists (Q26) | structural |
@@ -385,6 +385,8 @@ Written **only** by the trigger; `INSERT`/`UPDATE`/`DELETE` revoked from the app
 | FK indexes | InnoDB creates one per FK column not covered by a leftmost prefix | FK integrity checks | structural |
 
 No index is claimed as faster without a measurement. `farm_members`, `pickup_slots` and the unique keys are justified by `EXPLAIN` type (`ALL` → `ref`/`range`), not by timing.
+
+M7 measured every row above by making the index `INVISIBLE` and back (`npm run indexes:check`; numbers and plan changes in `PROJECT-PLAN.md` §6 M7). It confirmed three classes and corrected one: `idx_orders_customer_date` is the largest win (orders for one customer 15 → 1 ms; the dormant-customers panel 36,354 → 87 ms, because both of its correlated lookups were scanning `orders` per customer), `idx_history_leg_date` 80 → 1 ms, `idx_items_product` 54 → 25 ms, `idx_legs_farm_status_date` 28 → 2 ms on a farm+status queue. `idx_products_active_farm` is chosen at 400 rows but every catalog shape is 1–4 ms. `idx_slots_farm_active_date` and `idx_members_user` changed the plan and not the timing, as their classes say. `idx_audit_created` is now structural: 60 rows scan either way.
 
 ---
 

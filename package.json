@@ -17,7 +17,8 @@
     "checkout:check": "node --env-file-if-exists=.env scripts/checkout-check.mjs",
     "tx:check": "node --env-file-if-exists=.env scripts/tx-check.mjs",
     "legs:check": "node --env-file-if-exists=.env scripts/leg-check.mjs",
-    "reports:check": "node --env-file-if-exists=.env scripts/reports-check.mjs"
+    "reports:check": "node --env-file-if-exists=.env scripts/reports-check.mjs",
+    "indexes:check": "node --env-file-if-exists=.env scripts/index-check.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

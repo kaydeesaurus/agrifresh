@@ -150,7 +150,7 @@ Not built: the S15 audit screen (the rows exist; no admin screen reads them yet)
 - Views: `v_leg_summary` (leg total = Σ line_total + fee), `v_order_summary` (rolls legs up for the customer), `v_product_stock_alert`, `v_sales_by_day`, `v_product_popularity` (per-product quantities for FR-66 — the reporting principal sees views only, Q25).
 - Function: `fn_leg_total(seller_order_id)` and `fn_farm_revenue(farm_id, from, to)`; used by the reports.
 - Subqueries: customers inactive 30+ days; products never ordered; best seller per farm.
-- Ships the `EXPLAIN` benchmarks M7 needs.
+- Ships the `EXPLAIN` benchmarks M7 needs (M6 recorded page timings; the benchmarks are generated in M7 by `npm run indexes:check`).
 Done when: each of the five advanced-SQL features has at least one live screen or report using it, and each is demonstrable in under 30 seconds.
 
 **Status: implemented 2026-11-17 — PASSED.** `db/11_views.sql` holds the five views, the two functions and the reporting principal's grants. It runs after `07` because a view cannot name a `DEFINER` that does not exist yet, and after the seed so every read starts on demo data; `scripts/db-setup.mjs` therefore runs `01..11` and its filter is `^(0[1-9]|1[0-9])_.*\.sql$` (before M6, a file numbered 11 was silently skipped and setup still reported success). Each view is `DEFINER='agrifresh_admin'@'localhost'`: `agrifresh_ro` reads the roll-up and holds no `SELECT` on any base table, which the probe proves by trying.
@@ -159,14 +159,44 @@ The views: `v_leg_summary` (one row per leg; total = items + fee), `v_order_summ
 
 `npm run reports:check` passes 37/37 and is read-only, so it leaves no fixtures. Principal: the probe reads all five views and both functions as `agrifresh_ro`, and is refused `seller_orders`, `order_items` and `users` with `ER_TABLEACCESS_DENIED_ERROR` (1142). Definers: all five views report `agrifresh_admin@localhost` in `information_schema.views`. Functions: `fn_leg_total(1)` = `v_leg_summary.total` = 504.00, and `fn_farm_revenue(1, 180 days)` = the view's farm sum = 699,660.50. R1 (admin, seeded window): revenue 15,448,141.75 equals a hand `SUM` over `v_leg_summary`, over 29,372 legs; adding the rejected and cancelled legs gives 15,779,437.75, so the exclusion is measured, not asserted; the basis string is in the response; the order count (20,000) comes from `v_order_summary`; every per-farm revenue equals `fn_farm_revenue` for that farm on the same window, all ten of them. `orders` is `{ count }` only: an "average order value" was dropped because it mixed bases (all orders) with a revenue figure that excludes rejected legs, so the two numbers on screen disagreed by 16.56 per order. R1 (farmer01, farms 1 and 2): 2,265,819.75 equals a hand sum restricted to those farms, and `orders` is `null` — an order-level total would include another farm's money (FR-68). R2: the newest 100 legs in the range, every amount equals `fn_leg_total`, and a farmer gets exactly their in-range leg count (capped at 100). R3: ranked by quantity, top 815 = the hand `MAX` of per-product quantities. An inverted range is `400 VALIDATION_ERROR`, an impossible date (`2026-02-31`) is the same 400 rather than the 500 it produced before the guard, a customer gets 403, and no range defaults to the seeded window (2026-05-21..2026-11-17 at probe time). S13 renders for both staff roles; the admin sees the three subquery panels (`NOT EXISTS` for customers with no order in 30 days, `NOT EXISTS` for products never ordered, and a correlated `NOT EXISTS` for the best seller per farm), a farmer does not; the rendered pages are asserted, not only the JSON, and the basis label appears on screen.
 
-Speed before M7 (the benchmark baseline M6 is meant to ship): S13 is about 5.3 s for an admin and 3.7 s for a farmer with the seed loaded; the heaviest single cost is the `v_leg_summary` aggregation at about 1.4 s, then `v_order_summary` 1.8 s and `v_product_popularity` 2.3 s. The best-seller query was rewritten from a per-candidate correlated `GROUP BY` (7.8 s) to two derived aggregates (0.9 s) because that was an algorithmic cost, not an index one; the rest belongs in M7's before/after table.
+Speed before M7 (page timings; the EXPLAIN baseline is captured in M7 below, by turning the indexes off): S13 is about 5.3 s for an admin and 3.7 s for a farmer with the seed loaded; the heaviest single cost is the `v_leg_summary` aggregation at about 1.4 s, then `v_order_summary` 1.8 s and `v_product_popularity` 2.3 s. The best-seller query was rewritten from a per-candidate correlated `GROUP BY` (7.8 s) to two derived aggregates (0.9 s) because that was an algorithmic cost, not an index one; the rest belongs in M7's before/after table.
 
 Not built: S10–S12 and S14 are out of v1 (Q35), S15 remains the one declared gap, and R2 shows the newest 100 legs because the range report has no paging.
 
 **M7 — Indexing + before/after measurement** (~1 day) — rubric Indexing 10%
 Candidate indexes: `seller_orders(farm_id, status, created_at)`, `orders(customer_id, created_at)`, `order_items(product_id)`, `order_status_history(seller_order_id, changed_at)`, `audit_log(created_at)`, `farm_members(user_id)`, `pickup_slots(farm_id, is_active, slot_date)`, `products(is_active, farm_id)`, `products(category_id)` (Q28, structural). No separate `seller_orders(order_id)` index — `UQ(order_id, farm_id)` already serves that prefix.
-Measure before/after only on the high-volume ones (20k–60k rows). `farm_members` and `pickup_slots` are small: justify those by `EXPLAIN` plan shape (`ALL` → `ref`/`range`), not by timing — an unmeasured "faster" claim is what the rubric penalises. `products` at ≈400 rows sits in between: measure it, but state the row count so the delta is not oversold.
-Done when: the before/after table is filled with real numbers from the seeded dataset (not guesses).
+
+**Status: implemented 2026-11-17 — PASSED.** All nine indexes already existed: Q28 made them structural, so `01_schema.sql` created them with the tables and there was nothing to add. What was missing was the measurement — M6 shipped page timings only — and the only honest "before" for an existing index is the same queries without it. `npm run indexes:check` sets each index `INVISIBLE`, runs `ANALYZE TABLE`, records `EXPLAIN ANALYZE` and a warm best-of-two timing for 17 of the app's own queries, then sets them `VISIBLE` and repeats. Invisible, not dropped: MySQL refuses to drop an index a foreign key depends on (`ER_DROP_INDEX_FK`), while an invisible index is still maintained and still satisfies the FK — only the optimizer stops using it. The script asserts that every index it flipped is visible again at the end, so an interrupted run cannot leave the demo schema unindexed. The table below is that script's output, not typed by hand.
+
+Row counts at probe time: orders 20,000; seller_orders 30,000; order_items 60,000; order_status_history 116,595; pickup_slots 4,220; products 400; farm_members 11; audit_log 60.
+
+| Query (screen) | Before | After | Plan before → after |
+|---|---|---|---|
+| dormant-customers panel (S13) | 36,354 ms | 87 ms | `orders` full scan per customer → `ref(idx_orders_customer_date)` twice |
+| leg history (S9) | 80 ms | 1 ms | `order_status_history` scan → `ref(idx_history_leg_date)` |
+| orders for one customer (O2) | 15 ms | 1 ms | `orders` scan → `ref(idx_orders_customer_date)` |
+| queue, farm + status (L1) | 28 ms | 2 ms | `seller_orders` scan → `ref(idx_legs_farm_status_date)` |
+| never-ordered panel (S13) | 54 ms | 25 ms | `order_items` index scan → `ref(idx_items_product)` |
+| queue, farmer01 (L1) | 229 ms | 221 ms | `seller_orders` PK index scan → `ref(idx_legs_farm_status_date)` |
+| queue, admin unfiltered (L1) | 1,191 ms | 1,223 ms | unchanged: `orders` scan, legs by `uq_legs_order_farm` |
+| orders, admin newest 50 (O2) | 18 ms | 19 ms | scan → scan (no `created_at` index, and none needed) |
+| catalog page 1 / by farm / by category (C1) | 4 / 1 / 3 ms | 3 / 1 / 3 ms | products `ref(fk_products_farm)` → `ref(idx_products_active_farm)` |
+| future slots (checkout) | 2 ms | 2 ms | `ref(uq_slots_window)` → `ref(idx_slots_farm_active_date)` |
+| low-stock panel (S13) | 2 ms | 2 ms | products scan, both |
+| R2 leg list (S13) | 1,101 ms | 1,082 ms | unchanged view aggregate |
+| R3 popular (S13) | 1,982 ms | 2,556 ms | unchanged aggregate; join order now starts at `users` |
+| best-seller-per-farm panel (S13) | 662 ms | 742 ms | unchanged derived aggregates |
+| audit range (S15, not built) | 2 ms | 1 ms | `audit_log` scan, both |
+
+The wins are lookup paths. The dormant-customers panel was the extreme case: the correlated `MAX(o.created_at)` per customer and the 30-day `NOT EXISTS` were each a full scan of `orders` for every one of 5,000 customers, so the panel cost 36 s; with `idx_orders_customer_date` both become point lookups and it costs 87 ms. The same index takes a customer's own order list from 15 ms to 1 ms and the leg history from 80 ms to 1 ms.
+
+The reports do not improve, and that is the finding rather than a failed measurement: R2 is 1.10 → 1.08 s and R3 1.98 → 2.56 s because their cost is aggregating 30,000 legs and 60,000 order lines through the views (the derived-table rewrites from M6), not fetching rows. R3's after-plan starts from `users` and walks the new orders index, which is slightly worse for it; the index is still right for O2 and the S13 panels, so it stays and the regression is reported instead of smoothed over.
+
+The unfiltered admin queue is unchanged (1,191 → 1,223 ms) for the same structural reason: `GROUP BY` over every leg and the sort have to be computed before `LIMIT 100` can apply, so there is nothing for an index to skip. The farmer's queue is also unchanged in time (229 → 221 ms) although its plan improves from a primary-index scan to `ref(idx_legs_farm_status_date)` — the aggregate dominates the access path, which is exactly why a plan change is not a speed claim.
+
+Two more numbers that decided against work: the admin order list (`ORDER BY created_at DESC LIMIT 50`) scans 20,000 rows in 18 ms, so `orders(created_at)` was not added — the measurement removed an index rather than justifying one; and `products` at 400 rows is 1–4 ms in every shape, where the category listing picks `idx_products_active_farm` anyway, so `idx_products_category` stays on Q28's authority, not on a measured delta. `farm_members` (11 rows) goes from an index scan to `ref(idx_members_user)`; `pickup_slots` (4,220 rows) was already a `ref` through `uq_slots_window`, whose first column is `farm_id`, so the composite buys the `is_active`/`slot_date` shape and not a timing; `audit_log` (60 rows) scans either way and is kept for S15.
+
+Done when: the before/after table is filled with real numbers from the seeded dataset (not guesses) — done; re-run with `npm run indexes:check`.
 
 **M8 — Presentation assets** (~1–2 days) — rubric Presentation 15%
 Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/procedure/trigger excerpts; EXPLAIN screenshots; 5-minute demo script (login → mixed-farm checkout transaction → farmer confirms one leg → report → injection attempt); peer-feedback log with "feedback → change → effect" rows; recorded video backup of the transaction/concurrency demo (live two-session demos fail under pressure).
@@ -179,10 +209,10 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 | Security 25% | `07_grants.sql`, role matrix (3 app roles → 3 DB principals), injection test capture, bcrypt hash sample, audit_log rows, farm-scoping demo |
 | Advanced SQL 15% | one screen/report per feature + the SQL text for each |
 | Transactions 15% | commit/rollback capture, concurrency capture (two sessions), isolation-level justification paragraph |
-| Indexing 10% | `EXPLAIN ANALYZE` before/after table with timings |
+| Indexing 10% | `EXPLAIN ANALYZE` before/after table with timings — plan §6 M7; generated by `npm run indexes:check` |
 | Presentation 15% | slides, demo script, dated feedback log |
 
-**PASSED** = the evidence exists and was run. M1–M6 are verified; M7–M8 are not built yet.
+**PASSED** = the evidence exists and was run. M1–M7 are verified; M8 is not built yet.
 
 ## 8. Risks
 

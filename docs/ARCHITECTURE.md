@@ -211,7 +211,7 @@ Each rubric feature must be used by a live screen or report (FR-71) — not a to
 | `trg_order_status_audit` | trigger | history + `audit_log` (FR-37/72) | M5 |
 | Inactive-customer, never-ordered-product, best-seller-per-farm queries | subquery | admin report screens | M6 |
 
-Indexes and their measurement class are owned by `ERD.md` §4; timings are produced in M7.
+Indexes and their measurement class are owned by `ERD.md` §4; M7 measured them (`npm run indexes:check`, `PROJECT-PLAN.md` §6).
 
 **Closed — the view is named in the inventory above:** R3 (popular products) reads `order_items`, but `agrifresh_ro` is view-only (Q25). `v_product_popularity` is the reporting view that exposes per-product quantities, so R3 never needs a base-table grant. The name is **Proposed** — an implementation detail, not a requirement; the binding part is the constraint (view-only reporting principal). Do not widen the reporting principal to base tables.
 
@@ -271,7 +271,7 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 | Integrity (NFR-04) | No leg without items, payment and stock decrement | `sp_place_order` + `EXIT HANDLER` | five refusals in `checkout:check`, each leaving the order count and stock unchanged | PASSED (M3) |
 | Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart row and its lines + `REPEATABLE READ` | `tx:check` (M4): two sessions on `stock = 1` → one leg, one `INSUFFICIENT_STOCK`, stock 0; dirty read blocked; `REPEATABLE READ` vs `READ COMMITTED`; a held cart line blocks the checkout | PASSED (M4) |
 | Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
-| Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
+| Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `indexes:check` (M7): each index made `INVISIBLE` and back with `EXPLAIN ANALYZE` — dormant-customers panel 36,354 → 87 ms, leg history 80 → 1 ms, orders-by-customer 15 → 1 ms, queue by farm+status 28 → 2 ms; the view reports are unchanged because their cost is aggregation, not access | PASSED (M7) |
 | Advanced SQL (FR-71) | Every feature used by a live screen, none decorative | 5 views + 2 functions + 3 subquery panels, read by S13 and R1–R3 | `reports:check` (M6): 37/37 - `agrifresh_ro` reads the views and is refused the base tables, every definer is `agrifresh_admin`, both functions equal the views, R1/R2/R3 match hand SQL (per-farm equality on all ten farms), an impossible date is a 400, S13 renders the panels for an admin only | PASSED (M6) |
 | Auditability (NFR-08) | Every status change attributable | `trg_order_status_audit` + `@app_actor_id` | `legs:check` (M5): one history and one `audit_log` row per app change, naming the farmer and the customer; a fee-only update writes neither; a raw CLI status `UPDATE` writes both with a NULL actor | PASSED (M5) |
 | Schema fidelity (NFR-09) | Deployed schema = ERD | `01_schema.sql` is the only DDL | `SHOW CREATE TABLE` vs the ERD slide | NOT RUN |
