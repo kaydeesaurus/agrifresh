@@ -50,7 +50,7 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 
 ## 4. Screens
 
-15 screens plus 4 system states. Journeys are in `APP-FLOWS.md` — the demo order (AF-9) and the nav order below match each other.
+15 screens plus 4 system states. Ten screens ship in v1 (S1–S9 and S13), plus the four system states; S10–S12 and S14 are out of v1 (Q35) and S15 is the one declared gap. Journeys are in `APP-FLOWS.md` — the demo order (AF-9) and the nav order below match each other.
 
 | ID | Route | Shell | Purpose | FR |
 |---|---|---|---|---|
@@ -63,18 +63,18 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 | S7 | `/orders/[id]` | Customer | Placement banner, per-leg pipeline, timeline, cancel a `pending` leg | FR-32, 41, 60, 61, 62 |
 | S8 | `/staff/legs` | Staff | Leg queue: status tabs, farm column, oldest-first when `pending` | FR-33, 39 |
 | S9 | `/staff/legs/[id]` | Staff | Leg detail: customer, items, fulfilment, slot, fee, payment, timeline, one legal action | FR-34…40, 53, 57 |
-| S10 | `/staff/products` | Staff | Product list: farm column, active/retired filter | FR-43, 44, 45, 46 |
-| S11 | `/staff/products/[id]` (`new` creates) | Staff | Product form including the retire toggle | FR-43…47 |
-| S12 | `/staff/slots` | Staff | Slot list and create, per farm | FR-49, 51, 52, 54 |
-| S13 | `/staff/reports` | Staff | Date range, totals, popular products, orders table, advanced-SQL tabs | FR-64…68, 27, 71 |
-| S14 | `/staff/farms` | Admin | Farm list, activate/deactivate (kill switch, plan risk 7) | Q1 |
-| S15 | `/staff/audit` | Admin | `order_status_history` + `audit_log` browser | FR-37, 72 |
+| S10 | `/staff/products` | Staff | **Out of v1 (Q35)** — product list: farm column, active/retired filter | FR-43, 44, 45, 46 |
+| S11 | `/staff/products/[id]` (`new` creates) | Staff | **Out of v1 (Q35)** — product form including the retire toggle | FR-43…47 |
+| S12 | `/staff/slots` | Staff | **Out of v1 (Q35)** — slot list and create, per farm | FR-49, 51, 52, 54 |
+| S13 | `/staff/reports` | Staff | One date range feeding: sales totals and per-farm rows, sales by day, popular products, the orders table, low stock, and (admin only) the three subquery panels | FR-64…68, 27, 71 |
+| S14 | `/staff/farms` | Admin | **Out of v1 (Q35)** — farm list, activate/deactivate (kill switch, plan risk 7) | Q1 |
+| S15 | `/staff/audit` | Admin | **Not built — declared gap** — `order_status_history` + `audit_log` browser | FR-37, 72 |
 | — | `not-found` | All | "Doesn't exist, or isn't yours" — also the farmer's answer for another farm's leg (FR-04, FR-62) | FR-04, 62 |
 | — | `forbidden` | All | Role refusal, reached only by role, not by scoping | FR-05 |
 | — | error boundary | All | "Something went wrong. Try again." No stack trace | FR-74 |
 | — | loading skeleton | All | Per-route skeleton shells | NFR-11 |
 
-**Deliberately absent:** product detail page (D-1…D-8 bundle, T-1), search, password reset, notifications, charts, ratings, wishlists, dashboards. S15 sits outside the ten required functionalities — it exists as a demonstration surface for FR-72 and must be introduced as such.
+**Deliberately absent:** product detail page (D-1…D-8 bundle, T-1), search, password reset, notifications, charts, ratings, wishlists, dashboards. S10–S12 and S14 are designed but out of v1 (Q35): no milestone owned them, and products, slots and farms come from the seed. S15 sits outside the ten required functionalities — it exists as a demonstration surface for FR-72 and must be introduced as such; it is the one declared gap.
 
 ---
 
@@ -267,10 +267,7 @@ Global: every submit has idle → pending (label change + disabled) → success 
 | S7 | — | Cancel refused because the status moved on → re-render with the reason | Chip becomes `cancelled`, stock copy shown |
 | S8 | "No pending legs" | Query failed | Row updates after a transition |
 | S9 | — | Illegal transition → "This leg was already confirmed by someone else." + refresh | Chip and timeline row update |
-| S10 | "No products yet" + Add product | — | Row updates |
-| S11 | — | Negative price/stock, missing name/unit, unsaved-changes guard | Toast + return to list |
-| S12 | "No slots for this farm" + Create | Duplicate window ("A delivery slot already starts 08:00 on 20 Nov", Q27), end ≤ start, past date | Row appended |
-| S13 | "No sales in this range" | Invalid range (from > to) | Tables render with the basis label visible |
+| S13 | "No sales in this range", "No products sold in this range", "No orders in this range", "No product is low on stock"; a farmer also gets no subquery panels | Invalid range (from > to) → inline message under the form, no tables; query failed → error boundary | Every panel renders with the basis label and the range visible; each panel names its view/function |
 | S15 | "No audit rows" | — | Actor `NULL` renders as "Direct SQL / outside the app" (FR-72) |
 
 A refused checkout is the demo's error-handling evidence (FR-74): a styled inline alert with a cause and a next step, never an HTTP error page.
@@ -345,7 +342,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 
 | Area | Requirement |
 |---|---|
-| Forms | Programmatic label on every input — never a placeholder as label; required marked in text and `aria-required`; errors linked via `aria-describedby`; an error summary at the top of the long forms (S3, S5, S11, S12) linking to each field |
+| Forms | Programmatic label on every input — never a placeholder as label; required marked in text and `aria-required`; errors linked via `aria-describedby`; an error summary at the top of the long forms (S3, S5) linking to each field |
 | Errors | Cause and fix in text; colour never the only signal; announced with `role="alert"` |
 | Status | Chips carry icon + text; status changes announced (`"Leg status updated to Confirmed"`) |
 | Money | Full value in `aria-label`; alignment is decoration, not meaning |
@@ -371,14 +368,14 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | F3 cart (FR-15…22) | S1, S4 | Covered; login gate before add (Q6) |
 | F4 checkout (FR-23…32) | S5, S7 | Covered; per-farm fee lines make FR-24 visible |
 | F5 legs (FR-33…42) | S8, S9, S7 | Covered; terminal statuses render no action |
-| F6 products (FR-43…47) | S10, S11 | Covered; retire, never delete |
-| F7 scheduling (FR-48…54) | S5, S12 | Covered; per-farm grouped picker |
+| F6 products (FR-43…47) | S10, S11 | **Out of v1 (Q35)** — products come from the seed; no product form or retire toggle |
+| F7 scheduling (FR-48…54) | S5, S12 | Selection covered on S5 (per-farm grouped picker); creation is S12, out of v1 (Q35), so slots come from the seed |
 | F8 payment (FR-55…58) | S5, S7, S9, S13 | Read-only by design; no method control |
 | F9 history (FR-59…63) | S6, S7 | Covered; no order-level status |
 | F10 reports (FR-64…68) | S13 | Covered; basis label mandatory |
 | FR-69…70, 73, 75 (grants, parameters, indexes, seed) | — | No UI by design; evidenced from SQL/CLI |
-| FR-71 advanced SQL | S13 tabs, S15 | Each feature has a named screen; both must be reachable |
-| FR-72 audit | S15 | Trigger-written rows plus the `NULL` actor case |
+| FR-71 advanced SQL | S13 | Covered (M6): five views, two functions and three subquery panels all read by S13 and R1–R3 |
+| FR-72 audit | S7, S9 | Trigger-written history renders on the timelines; the `audit_log` browser (S15) is the declared gap |
 | FR-74 error handling | All | Inline alerts + error boundary |
 | OBJ-1 (≤ 6 interactions to order) | S1 → S7 | 5: Add, Cart, Checkout, Fulfilment, Place order — login is a one-time gate, counted as 6 |
 
@@ -391,8 +388,8 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | D-1 | Auto-select each farm's earliest active future slot of the matching type | Per-farm schedule is echoed in the sticky summary; changing fulfilment clears the picks |
 | D-2 | No fulfilment pre-selected | Address validation cannot fire before the choice exists |
 | D-3 | Palette in §10 approved | Contrast ratios must be verified in build; the targets, not the hexes, are the requirement |
-| D-4 | S15 audit screen included, labelled a demonstration surface | It sits outside F1–F10 and must be introduced as evidence for FR-72 |
-| D-5 | Advanced-SQL subquery panels live in S13 tabs | Each tab names the view or function it reads (FR-71) |
+| D-4 | S15 audit screen included, labelled a demonstration surface | It sits outside F1–F10 and must be introduced as evidence for FR-72; not built in v1 (Q35), the one declared gap |
+| D-5 | Advanced-SQL subquery panels live on S13 | Each panel names the view or function it reads (FR-71) |
 | D-6 | Order reference `ORD-000123`, display-only from `orders.id` | No new column; no stored reference |
 | D-7 | Catalog page size 24 | Server-side pagination; 4×6 at 1366×768 |
 | D-8 | **No** print stylesheet | Report evidence is screenshots in the deck |
@@ -412,7 +409,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | T-5 | Capacity never displayed | `capacity` is not enforced (OI-5) — showing it would be a lie | No scarcity device |
 | T-6 | No rejection reason | No schema change, no scope creep | A customer sees `Rejected` with no explanation |
 | T-7 | No live updates | No websockets or polling | Status changes need a reload; the copy says so |
-| T-8 | One reports route holding the SQL surfaces in tabs | One route instead of five | Denser than a business report needs |
+| T-8 | One reports route holding the SQL surfaces as sections | One route instead of five | Denser than a business report needs |
 
 ---
 

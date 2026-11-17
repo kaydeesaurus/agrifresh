@@ -37,7 +37,7 @@ Screens and routes are owned by `docs/DESIGN.md` (Q30); this table mirrors it. T
 | Leg queue / detail | farmer, admin | Filter by status, transition buttons, timeline | `/staff/legs`, `/staff/legs/[id]` |
 | Products | farmer, admin | Create, edit, retire, adjust stock | `/staff/products`, `/staff/products/[id]` |
 | Slots | farmer, admin | Slot windows per farm with fee | `/staff/slots` |
-| Reports | farmer, admin | Sales, orders, popular products, date range, advanced-SQL tabs | `/staff/reports` |
+| Reports | farmer, admin | Sales, orders, popular products, date range, advanced-SQL panels | `/staff/reports` |
 | Farms | admin | Activate/deactivate a farm | `/staff/farms` |
 | Audit | admin | Status history and audit log (demonstration surface, D-4) | `/staff/audit` |
 

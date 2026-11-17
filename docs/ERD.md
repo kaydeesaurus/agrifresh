@@ -1,6 +1,6 @@
 # AgriFresh — Entity–Relationship Model (physical design)
 
-Normative for the schema. `db/01_schema.sql` must match this document exactly. Reflects Q1–Q33 (`docs/PROJECT-PLAN.md` §10). Documentation index: `docs/README.md`.
+Normative for the schema. `db/01_schema.sql` must match this document exactly. Reflects Q1–Q35 (`docs/PROJECT-PLAN.md` §10); Q34–Q35 add views/functions and scope only, no table change. Documentation index: `docs/README.md`.
 
 Target: MySQL **8.0.16+** (CN-15 — earlier 8.0 parses and silently ignores `CHECK`). Money: PHP, `DECIMAL(10,2)` (Q12). No stored totals (Q18). Fourteen tables.
 

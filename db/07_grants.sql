@@ -40,6 +40,6 @@ GRANT INSERT, UPDATE ON `agrifresh`.`pickup_slots` TO 'agrifresh_app'@'localhost
 GRANT INSERT, UPDATE, DELETE ON `agrifresh`.`cart` TO 'agrifresh_app'@'localhost';
 GRANT INSERT, UPDATE, DELETE ON `agrifresh`.`cart_items` TO 'agrifresh_app'@'localhost';
 
--- Reporting: SELECT on the five views named in ARCHITECTURE.md §8. They arrive in M6, and
--- MySQL refuses a grant that names a view which does not exist, so the grants are added here
--- in M6 -- 02_views.sql runs before this file, so they will resolve on the first try.
+-- Reporting: the grants are in 11_views.sql, next to the views they name. MySQL refuses a grant
+-- that names an object which does not exist, and the views cannot be created before this file
+-- (their definer is one of the users above).

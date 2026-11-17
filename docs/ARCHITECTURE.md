@@ -109,7 +109,7 @@ Three MySQL principals serve the application's access paths; they are **not** on
 | DB principal | Who uses it | Grants | Why |
 |---|---|---|---|
 | `agrifresh_app` (operational) | Every request from the Next.js process | `SELECT` on operational tables; `EXECUTE` on procedures; **no** `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`; `SELECT` only on `order_status_history` and `audit_log` | A partial order, a forged status row or a rewritten history is not expressible at the app layer — a grant, not a coding habit (Q25, FR-27) |
-| `agrifresh_ro` (reporting) | Report screens and report queries | `SELECT` on reporting views only | Reports cannot mutate, and cannot read columns the views do not expose (NFR-01) |
+| `agrifresh_ro` (reporting) | Report screens and report queries | `SELECT` on the five reporting views; `EXECUTE` on `fn_leg_total` and `fn_farm_revenue` | Reports cannot mutate, and cannot read columns the views do not expose (NFR-01). The three subquery panels are the exception: they read base tables, so they run on `agrifresh_app` |
 | `agrifresh_admin` (privileged) | Schema creation, seed, benchmarks, defense-time demos | Full DDL/DML; `DEFINER` of every view, procedure and trigger | Setup and evidence generation require capabilities the app must never hold (Q25, M1, M2) |
 
 ```mermaid
@@ -198,13 +198,13 @@ Each rubric feature must be used by a live screen or report (FR-71) — not a to
 
 | Artifact | Type | Used by | Milestone |
 |---|---|---|---|
-| `v_leg_summary` | view | order detail, farmer queue (`Σ line_total + fee`) | M6 |
-| `v_order_summary` | view | customer order history roll-up (FR-63) | M6 |
-| `v_product_stock_alert` | view | farmer stock view | M6 |
-| `v_sales_by_day` | view | sales report (FR-65, Q23 basis) | M6 |
-| `v_product_popularity` | view | popular-products report (FR-66, BR-26) — view-only reporting principal cannot read `order_items` (Q25) | M6 |
-| `fn_leg_total(leg_id)` | function | order detail, reports | M6 |
-| `fn_farm_revenue(farm_id, from, to)` | function | farmer/admin reports (FR-68) | M6 |
+| `v_leg_summary` | view | R1 per-farm rows and R2 order rows (leg total = `Σ line_total + fee`) | M6 |
+| `v_order_summary` | view | R1's admin order count and average order value (the FR-63 roll-up: `leg_count`, `total`, single status or `mixed`) | M6 |
+| `v_product_stock_alert` | view | S13 low-stock panel (active products under 10 units) | M6 |
+| `v_sales_by_day` | view | S13 sales-by-day table (FR-65, Q23 basis) | M6 |
+| `v_product_popularity` | view | R3 popular products (FR-66, BR-26) — view-only reporting principal cannot read `order_items` (Q25) | M6 |
+| `fn_leg_total(leg_id)` | function | L2/S7/S9 leg total, R2 amounts | M6 |
+| `fn_farm_revenue(farm_id, from, to)` | function | R1 per-farm revenue column (FR-68) | M6 |
 | `sp_place_order` | procedure | checkout (FR-27) | M3 |
 | `sp_advance_leg` | procedure | leg management (FR-34/35/36/40/41) | M4 |
 | `trg_items_farm_match` | trigger | cross-farm item guard (BR-08) | M5 |
@@ -222,14 +222,14 @@ Indexes and their measurement class are owned by `ERD.md` §4; timings are produ
 Only `db/*.sql` filenames are fixed by the plan; the app folders are a proposal for consistency, not a ruling.
 
 ```text
-db/           01_schema.sql  02_views.sql  03_functions.sql  04_procedures.sql
-              05_triggers.sql  06_indexes.sql  07_grants.sql  08_seed.sql
-              09_routines.sql (procedures that name the 07 definer, §11.8)
+db/           01_schema.sql  07_grants.sql  08_seed.sql
+              09_routines.sql (procedures, after the 07 definer they name)
+              10_triggers.sql (after the seed, so no seed write passes the guards)
+              11_views.sql (views, functions, and the reporting principal's grants)
               99_benchmarks.sql (before/after runs, M7)
-src/app/      pages (App Router) + api/ route handlers
-src/lib/      auth, validation, money, db pool
-src/services/ domain services (role + scope, procedure orchestration)
-scripts/      db:setup runner, seed and benchmark helpers
+app/          pages (App Router) + api/ route handlers
+lib/          auth, validation, money, the two DB pools, domain queries
+scripts/      db:setup runner, seed helpers, one probe per milestone
 docs/         this documentation set
 ```
 
@@ -272,6 +272,7 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 | Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart row and its lines + `REPEATABLE READ` | `tx:check` (M4): two sessions on `stock = 1` → one leg, one `INSUFFICIENT_STOCK`, stock 0; dirty read blocked; `REPEATABLE READ` vs `READ COMMITTED`; a held cart line blocks the checkout | PASSED (M4) |
 | Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
 | Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
+| Advanced SQL (FR-71) | Every feature used by a live screen, none decorative | 5 views + 2 functions + 3 subquery panels, read by S13 and R1–R3 | `reports:check` (M6): 33/33 — `agrifresh_ro` reads the views and is refused the base tables, every definer is `agrifresh_admin`, both functions equal the views, R1/R2/R3 match hand SQL, S13 renders the panels for an admin only | PASSED (M6) |
 | Auditability (NFR-08) | Every status change attributable | `trg_order_status_audit` + `@app_actor_id` | `legs:check` (M5): one history and one `audit_log` row per app change, naming the farmer and the customer; a fee-only update writes neither; a raw CLI status `UPDATE` writes both with a NULL actor | PASSED (M5) |
 | Schema fidelity (NFR-09) | Deployed schema = ERD | `01_schema.sql` is the only DDL | `SHOW CREATE TABLE` vs the ERD slide | NOT RUN |
 | Usability (NFR-11..13) | Legible, labelled, error-shown-early UI | route-handler validation + field errors | demo walkthrough | NOT RUN |

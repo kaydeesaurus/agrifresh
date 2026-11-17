@@ -46,7 +46,7 @@ A polished shop with a thin schema scores poorly. A plain UI over a well-normali
 
 ## 2. Scope decisions
 
-All of the below are **Lead-approved rulings** (Q1–Q33, dated 2026-11-14). Requirements traceability lives in `docs/REQUIREMENTS.md`.
+All of the below are **Lead-approved rulings** (Q1–Q33 rounded out by Q34–Q35 on 2026-11-17). Requirements traceability lives in `docs/REQUIREMENTS.md`.
 
 **In scope (v1)**
 - 3 application roles: `customer`, `farmer`, `admin`. A farmer belongs to one or more farms through `farm_members`.
@@ -92,7 +92,7 @@ Constraint list, normalization narrative (1NF → 3NF with schema-specific examp
 
 - Next.js (App Router) frontend + Route Handlers as the API. Server Components read through the DB layer.
 - MySQL 8. `mysql2` connection pool with bound parameters only.
-- **Schema lives as numbered plain-SQL files**: `db/01_schema.sql`, `db/02_views.sql`, `db/03_functions.sql`, `db/04_procedures.sql`, `db/05_triggers.sql`, `db/06_indexes.sql`, `db/07_grants.sql`, `db/08_seed.sql`. The grader must see `CREATE TABLE`, `CREATE VIEW`, `CREATE PROCEDURE`, `CREATE TRIGGER`, `GRANT`.
+- **Schema lives as numbered plain-SQL files** (the plan's original `01…08` split, superseded by the numbering in §11.8–§11.9): `db/01_schema.sql`, `07_grants.sql`, `08_seed.sql`, `09_routines.sql`, `10_triggers.sql`, `11_views.sql`. The grader must see `CREATE TABLE`, `CREATE VIEW`, `CREATE PROCEDURE`, `CREATE TRIGGER`, `GRANT`.
 - **TypeORM is dropped** (Q15). It was named in the proposal's resource list, so this is a deviation and must be stated in the deck: an ORM's generated DDL hides exactly the artifacts 85% of the rubric asks for. See §11.
 - One `db:setup` npm script runs the SQL files in order against a fresh database. This is also the defense-day reset.
 - **Writes go through procedures, not table DML.** The app principal gets `SELECT` on `orders`, `seller_orders`, `order_items`, `payments`, `order_status_history` and `audit_log`, and may only mutate them via `EXECUTE` on the procedures (Q25). A partial order or a forged status row is then not expressible at the application layer — it is a grant, not a coding habit.
@@ -153,6 +153,16 @@ Not built: the S15 audit screen (the rows exist; no admin screen reads them yet)
 - Ships the `EXPLAIN` benchmarks M7 needs.
 Done when: each of the five advanced-SQL features has at least one live screen or report using it, and each is demonstrable in under 30 seconds.
 
+**Status: implemented 2026-11-17 — PASSED.** `db/11_views.sql` holds the five views, the two functions and the reporting principal's grants. It runs after `07` because a view cannot name a `DEFINER` that does not exist yet, and after the seed so every read starts on demo data; `scripts/db-setup.mjs` therefore runs `01..11` and its filter is `^(0[1-9]|1[0-9])_.*\.sql$` (before M6, a file numbered 11 was silently skipped and setup still reported success). Each view is `DEFINER='agrifresh_admin'@'localhost'`: `agrifresh_ro` reads the roll-up and holds no `SELECT` on any base table, which the probe proves by trying.
+
+The views: `v_leg_summary` (one row per leg; total = items + fee), `v_order_summary` (order count/total and a `status` that is the single leg status or `mixed`, FR-63), `v_product_stock_alert` (active products under 10 units), `v_sales_by_day` (legs and revenue per day and farm on the Q23 basis, built on `v_leg_summary` so the total has one definition), `v_product_popularity` (quantity per product per day per farm, so R3 can ask for a range; the reporting principal cannot reach `order_items` itself). The functions: `fn_leg_total` replaces the inline sum in L2, so S7/S9 and the reports share one expression; `fn_farm_revenue` is the per-farm column of R1 and computes the same basis.
+
+`npm run reports:check` passes 33/33 and is read-only, so it leaves no fixtures. Principal: the probe reads all five views and both functions as `agrifresh_ro`, and is refused `seller_orders`, `order_items` and `users` with `ER_TABLEACCESS_DENIED_ERROR` (1142). Definers: all five views report `agrifresh_admin@localhost` in `information_schema.views`. Functions: `fn_leg_total(1)` = `v_leg_summary.total` = 504.00, and `fn_farm_revenue(1, 180 days)` = the view's farm sum = 699,660.50. R1 (admin, seeded window): revenue 15,448,141.75 equals a hand `SUM` over `v_leg_summary`, over 29,372 legs; adding the rejected and cancelled legs gives 15,779,437.75, so the exclusion is measured, not asserted; the basis string is in the response; the order count (20,000) comes from `v_order_summary`. R1 (farmer01, farms 1 and 2): 2,265,819.75 equals a hand sum restricted to those farms, and `orders` is `null` — an order-level total would include another farm's money (FR-68). R2: the newest 100 legs in the range, every amount equals `fn_leg_total`, and a farmer gets exactly their in-range leg count (capped at 100). R3: ranked by quantity, top 815 = the hand `MAX` of per-product quantities. An inverted range is `400 VALIDATION_ERROR`, a customer gets 403, and no range defaults to the seeded window (2026-05-21..2026-11-17 at probe time). S13 renders for both staff roles; the admin sees the three subquery panels (`NOT EXISTS` for customers with no order in 30 days, `NOT EXISTS` for products never ordered, and a correlated `NOT EXISTS` for the best seller per farm), a farmer does not; the rendered pages are asserted, not only the JSON, and the basis label appears on screen.
+
+Speed before M7 (the benchmark baseline M6 is meant to ship): S13 is about 5.3 s for an admin and 3.7 s for a farmer with the seed loaded; the heaviest single cost is the `v_leg_summary` aggregation at about 1.4 s, then `v_order_summary` 1.8 s and `v_product_popularity` 2.3 s. The best-seller query was rewritten from a per-candidate correlated `GROUP BY` (7.8 s) to two derived aggregates (0.9 s) because that was an algorithmic cost, not an index one; the rest belongs in M7's before/after table.
+
+Not built: S10–S12 and S14 are out of v1 (Q35), S15 remains the one declared gap, and R2 shows the newest 100 legs because the range report has no paging.
+
 **M7 — Indexing + before/after measurement** (~1 day) — rubric Indexing 10%
 Candidate indexes: `seller_orders(farm_id, status, created_at)`, `orders(customer_id, created_at)`, `order_items(product_id)`, `order_status_history(seller_order_id, changed_at)`, `audit_log(created_at)`, `farm_members(user_id)`, `pickup_slots(farm_id, is_active, slot_date)`, `products(is_active, farm_id)`, `products(category_id)` (Q28, structural). No separate `seller_orders(order_id)` index — `UQ(order_id, farm_id)` already serves that prefix.
 Measure before/after only on the high-volume ones (20k–60k rows). `farm_members` and `pickup_slots` are small: justify those by `EXPLAIN` plan shape (`ALL` → `ref`/`range`), not by timing — an unmeasured "faster" claim is what the rubric penalises. `products` at ≈400 rows sits in between: measure it, but state the row count so the delta is not oversold.
@@ -172,7 +182,7 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 | Indexing 10% | `EXPLAIN ANALYZE` before/after table with timings |
 | Presentation 15% | slides, demo script, dated feedback log |
 
-**PASSED** = the evidence exists and was run. M1–M5 are verified; M6–M8 are not built yet.
+**PASSED** = the evidence exists and was run. M1–M6 are verified; M7–M8 are not built yet.
 
 ## 8. Risks
 
@@ -191,7 +201,7 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 2. Workstream ownership (proposed split in §10 Q19) — pending team confirmation, no design impact.
 3. Application-flow open question **OQ-4** (`users.phone` nullability) — details in `APP-FLOWS.md` §14. Does not block M1. OQ-1 is resolved by Q32 and OQ-3 by Q33.
 
-## 10. Lead decisions (Q1–Q33, 2026-11-14)
+## 10. Lead decisions (Q1–Q35)
 
 | Q | Decision |
 |---|---|
@@ -229,6 +239,8 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 | Q31 | `order_status_history` starts at the **first transition**: a newly placed `pending` leg has no history row, and no AFTER INSERT trigger is added. The interface renders the "Placed" entry from `seller_orders.created_at`. Keeps one trigger on one event (UPDATE) and leaves `from_status NOT NULL` honest |
 | Q32 | Rejection is allowed from `confirmed` as well as `pending`; `preparing` and `ready` cannot be rejected — once packing has started the leg only moves forward. Cost: one edge in `APP-FLOWS.md` §8.1 and one branch in `sp_advance_leg`; no schema change |
 | Q33 | Payments have two states, `unpaid` and `paid`. `refunded` is dropped: payment becomes `paid` only on `delivered`, while cancel and reject only happen earlier, so nothing was ever collected. Removes an unreachable branch and the false "payment is marked refunded" copy; closes OI-8 |
+| Q34 | Views and functions live in `db/11_views.sql`, after `07_grants.sql`, because `CREATE ... DEFINER='agrifresh_admin'` fails with `ERROR 1449` unless the definer already exists. The file also holds the `agrifresh_ro` `SELECT` grants (MySQL refuses a grant naming an object that does not exist) and its `EXECUTE` grants on the two functions. `scripts/db-setup.mjs` runs `01..11`; `99_benchmarks.sql` stays outside setup |
+| Q35 | S10–S12 and S14 are out of v1: no milestone owned them, and Q30 already ruled out staff CRUD screens. M6 ships S13 only. S15 stays the one declared gap until a milestone claims it |
 
 ## 11. Deviations from the proposal
 
@@ -240,8 +252,11 @@ State these at the defense rather than letting a grader find them:
 4. **`categories` table** — no source in either document. Kept as a lookup table (Q16); justify it as 3NF, not as a feature.
 5. **Statuses `rejected`/`cancelled` and a customer-cancel path** — P:53 says "such as", so this extends rather than contradicts, but it is an addition.
 6. **Seed volumes** (5k customers / 20k orders) are invented to make index benchmarks meaningful; they are a benchmark requirement, not a business requirement.
-7. **Privilege removal is a grant matrix, not a `REVOKE`** (Q25). MySQL refuses a table-level `REVOKE` over a schema-level grant (`ERROR 1147`), so `agrifresh_app` is granted `SELECT` + `EXECUTE` schema-wide and then write access table by table — it simply never receives `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, `order_status_history` or `audit_log`. Same guarantee, and `SHOW GRANTS` shows the ceiling rather than a grant with an exception. `REVOKE` itself is still demonstrated on demand: `REVOKE SELECT ON agrifresh.* FROM agrifresh_app` makes an ordinary read fail with `ERROR 1142`, and re-granting restores it. `db:setup` also stays on `root`: creating the principals needs `CREATE USER`/`GRANT`, which no app-facing principal should hold. The web app itself only ever connects as `agrifresh_app`.
-8. **Routines are `09_routines.sql`, not `04_procedures.sql`** (M3). A `CREATE PROCEDURE` that names `DEFINER='agrifresh_admin'@'localhost'` fails unless that user already exists, and the principals are created in `07_grants.sql`. Running routines after the grants (and after the seed) keeps the definer honest without moving user creation ahead of the schema. `scripts/db-setup.mjs` therefore runs `01..09`; `99_benchmarks.sql` remains outside setup.
+7. **Privilege removal is a grant matrix, not a `REVOKE`** (Q25). MySQL refuses a table-level `REVOKE` over a schema-level grant (`ERROR 1147`), so `agrifresh_app` is granted `SELECT` + `EXECUTE` schema-wide and then write access table by table — it simply never receives `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, `order_status_history` or `audit_log`. Same guarantee, and `SHOW GRANTS` shows the ceiling rather than a grant with an exception. `REVOKE` itself is still demonstrated on demand: `REVOKE SELECT ON agrifresh.* FROM agrifresh_app` makes an ordinary read fail with `ERROR 1142`, and re-granting restores it. `db:setup` also stays on `root`: creating the principals needs `CREATE USER`/`GRANT`, which no app-facing principal should hold. The web app itself never connects as `root`: reads and writes use `agrifresh_app`, and the reports use `agrifresh_ro`, which can read only the views.
+8. **Routines are `09_routines.sql`, not `04_procedures.sql`** (M3). A `CREATE PROCEDURE` that names `DEFINER='agrifresh_admin'@'localhost'` fails unless that user already exists, and the principals are created in `07_grants.sql`. Running routines after the grants (and after the seed) keeps the definer honest without moving user creation ahead of the schema. `scripts/db-setup.mjs` runs `01..11`; `99_benchmarks.sql` remains outside setup.
+9. **Views and functions are `11_views.sql`, not `02_views.sql` / `03_functions.sql`** (Q34). Same cause as the routines: `CREATE ... DEFINER` cannot name a user that `07` has not created yet. The file also holds the reporting principal's grants, because MySQL refuses a grant that names an object which does not exist.
+10. **The advanced-SQL panels are sections on S13, not tabs** (Q30). Same route, same content, one range form above them; tabs were a layout detail and sections keep every panel visible without client state. Q30's substance — one reports screen holding every SQL surface — is unchanged.
+11. **Three report panels read base tables as `agrifresh_app`** (CV-15a). R1–R3 and the low-stock panel use `agrifresh_ro` over the views and functions, but the subquery panels (`NOT EXISTS` for customers with no order in 30 days, `NOT EXISTS` for products never ordered, correlated `NOT EXISTS` for the best seller per farm) must show the subquery itself; wrapping them in a sixth, seventh and eighth view would satisfy the letter of CV-15 and hide the artifact FR-71 grades. They are admin-only and read-only, and `agrifresh_app` still holds no write grant on any table they touch.
 
 Requirements traceability: see `docs/REQUIREMENTS.md` (75 numbered FRs, 9 rubric-forced NFRs, 27 business rules, acceptance criteria per FR). The application architecture, HTTP contract and leg state machine are in `docs/ARCHITECTURE.md`, `docs/API-SPEC.md` and `docs/APP-FLOWS.md`.
 

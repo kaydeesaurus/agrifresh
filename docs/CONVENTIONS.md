@@ -19,7 +19,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | CV-04 | Application code never contains DDL and never hard-codes column lists outside the data access layer. | Proposed default | §1 |
 | CV-05 | A document that owns a fact (see `README.md` §3) is updated in the same change that alters the fact. No deferred documentation. | Approved | `README.md` §7 |
 
-SQL file roles, fixed by the plan: `01_schema` DDL · `02_views` · `03_functions` · `04_procedures` · `05_triggers` · `06_indexes` · `07_grants` · `08_seed` · `09_routines` (procedures, which need the `07` definer to exist first — see `PROJECT-PLAN.md` §11.8) · `99_benchmarks` (measurement runs).
+SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `08_seed` · `09_routines` (procedures, which need the `07` definer to exist first — see `PROJECT-PLAN.md` §11.8) · `10_triggers` (after the seed, so no seed write passes the guards) · `11_views` (views, functions and the reporting principal's grants — Q34) · `99_benchmarks` (measurement runs). The plan's original split (`02_views` … `06_indexes`) was replaced by the numbering the definer rule forces; `PROJECT-PLAN.md` §11.8–§11.9 records why.
 
 ---
 
@@ -43,7 +43,8 @@ SQL file roles, fixed by the plan: `01_schema` DDL · `02_views` · `03_function
 | CV-12 | Every statement uses bound parameters. No interpolation, not even for integers, `LIKE` prefixes or the JSON slot argument. | Approved | FR-70, NFR-03 |
 | CV-13 | No multi-statement SQL from the app. One statement or one `CALL` per query; DDL lives in the setup scripts only. | Approved intent | NFR-03 |
 | CV-14 | Transactional writes go through `sp_place_order` / `sp_advance_leg`. The app principal has no `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, and no write grant on `order_status_history` or `audit_log`. | Approved | Q25 |
-| CV-15 | Reads that feed reports use the reporting principal over views, never the operational principal. | Approved | Q25, NFR-01 |
+| CV-15 | Reads that feed reports use the reporting principal over views and functions, never the operational principal. | Approved | Q25, NFR-01 |
+| CV-15a | The exception, admin-only: the three subquery panels on S13 read base tables on the operational principal, because their point is the `NOT EXISTS`/correlated subquery itself — wrapping them in views would hide the artifact FR-71 asks for. A farmer never reaches them | Approved | FR-71, §11.11 |
 | CV-16 | Lock order inside a transaction is fixed: cart row, then cart items ordered by `product_id`, then products. Prevent deadlocks by never taking them in another order. | Proposed default | M4 design |
 | CV-17 | Totals are derived in SQL (views/functions). Never store a subtotal or total in the app or a column. | Approved | Q18, Q21 |
 | CV-18 | Products are retired (`is_active = 0`), never deleted; no `DELETE` appears in app SQL. | Approved | Q10, BR-18 |

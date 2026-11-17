@@ -303,11 +303,11 @@ All three accept `?from=YYYY-MM-DD&to=YYYY-MM-DD`; without a range they default 
 
 | Endpoint | Returns | Basis |
 |---|---|---|
-| R1 `GET /api/reports/sales` | `{ from, to, basis, legs: n, revenue: "…", byFarm: [...] }` | Legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; basis labelled in the response and on screen (Q23, BR-26/27) |
-| R2 `GET /api/reports/orders` | Order rows: customer, date, leg status, amount | FR-64. A mixed order may appear once per leg, with the leg's amount — the order-level amount is the sum of its legs |
+| R1 `GET /api/reports/sales` | `{ from, to, basis, legs: n, revenue: "…", byFarm: [...], days: [...], orders }` | Legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; basis labelled in the response and on screen (Q23, BR-26/27). `byFarm[].revenue` is `fn_farm_revenue`; `days` is the latest 30 active days from `v_sales_by_day`; `orders` is `{ count, avgOrder }` from `v_order_summary` for an admin, `null` for a farmer (an order total would include another farm's legs) |
+| R2 `GET /api/reports/orders` | `{ from, to, limit, rows: [...] }` — one row per leg: customer, date, leg status, amount | FR-64. A mixed order appears once per leg, with the leg's amount — the order-level amount is the sum of its legs. `rows` is the newest `limit` (100) legs in the range; the response says so |
 | R3 `GET /api/reports/popular` | Products ranked by quantity sold, not by fee revenue; read from `v_product_popularity` so the view-only reporting principal reaches it (Q25) | FR-66, BR-26 |
 
-The `basis` field exists because Q23 requires the basis to be stated, not implied. Reports read through the read-only principal over the reporting views (Q25, NFR-01).
+The `basis` field exists because Q23 requires the basis to be stated, not implied. R1–R3 read through the read-only principal over the reporting views and functions (Q25, NFR-01). The three subquery panels on S13 (customers inactive 30+ days, products never ordered, best seller per farm) are not part of this contract: they read base tables, so they run on the operational principal and only an admin may see them.
 
 ---
 

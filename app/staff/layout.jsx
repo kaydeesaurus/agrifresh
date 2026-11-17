@@ -1,7 +1,7 @@
 import Link from "next/link";
 
-// C2. The staff shell. Links appear as their screens land (M6: products, slots; M7: reports);
-// each page does its own sign-in redirect, so the shell holds no session state.
+// C2. The staff shell. Links appear as their screens land; each page does its own sign-in
+// redirect, so the shell holds no session state.
 export default function StaffLayout({ children }) {
   return (
     <>
@@ -19,6 +19,7 @@ export default function StaffLayout({ children }) {
       >
         <nav style={{ display: "flex", gap: 12 }}>
           <Link href="/staff/legs">Legs</Link>
+          <Link href="/staff/reports">Reports</Link>
           <Link href="/">Catalog</Link>
         </nav>
         <strong>AgriFresh ▸ Staff</strong>
