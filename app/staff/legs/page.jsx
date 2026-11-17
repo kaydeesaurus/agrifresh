@@ -14,9 +14,9 @@ export default async function StaffLegsPage({ searchParams }) {
 
   const params = await searchParams;
   const status = LEG_STATUSES.includes(params.status) ? params.status : undefined;
-  // shortcut: the seeded queue holds thousands of legs and L1 has no paging, so the browser gets
-  // the oldest 100. Add paging to L1 when a queue that long must be browsed.
-  const legs = (await listLegs(user, { status })).slice(0, 100);
+  // shortcut: the page shows the oldest 100 of a status; L1 has no paging, so the rest are reached
+  // by narrowing with a status tab. Add offset paging to L1 when a longer queue must be browsed.
+  const legs = await listLegs(user, { status, limit: 100 });
 
   return (
     <main>

@@ -1,6 +1,7 @@
 -- AgriFresh - 10_triggers.sql
 -- The two M5 triggers (Q26, FR-37). Runs after 07 (the definer must exist) and after 08's seed, so
--- the seed is checked by the farm-match guard on every setup instead of being trusted.
+-- the seed's writes never pass through them: setup proves nothing about either trigger, and the
+-- guards are checked by scripts/leg-check.mjs instead.
 --
 -- They run with the definer's rights: the app principal holds SELECT only on order_status_history
 -- and audit_log (Q25), so the rows appear without the app writing them - which is the M5 evidence.

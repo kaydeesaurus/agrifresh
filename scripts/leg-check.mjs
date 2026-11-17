@@ -5,6 +5,9 @@
 //      rows through the trigger with the caller as the actor, and COD is collected on delivery.
 //   3. A customer cancel returns stock; another customer cannot see or cancel the order.
 //   4. trg_items_farm_match refuses an item whose product is not from the leg's farm.
+//   5. The customer order routes and the S6/S7 screens (O2/O3).
+//   6. The guards the seed cannot prove: a non-status update writes nothing, and a status change
+//      made outside the app has no actor (FR-72).
 // Probe rows are deleted and the touched stock is put back in a finally.
 // Usage: npm run dev (in another shell), then  npm run legs:check
 import mysql from "mysql2/promise";
@@ -181,7 +184,12 @@ try {
   check("L1 hides another farm's leg from a non-member", !(await queue(otherSession.cookie)).legs.some((l) => l.id === legA.insertId));
   const adminQueue = await queue(adminSession.cookie);
   check("L1 gives an admin every farm", adminQueue.legs.some((l) => l.id === legA.insertId) && adminQueue.legs.some((l) => l.id === legB.insertId));
-  check("L1 filters by status", (await queue(farmerSession.cookie, "?status=delivered")).legs.every((l) => l.status === "delivered"));
+  const deliveredLegs = (await queue(farmerSession.cookie, "?status=delivered")).legs;
+  check(
+    "L1 filters by status",
+    deliveredLegs.length > 0 && deliveredLegs.every((l) => l.status === "delivered"),
+    `${deliveredLegs.length} legs`,
+  );
   const wrongFarm = await get(`/api/legs?farmId=${secondFarm.id}`, farmerSession.cookie);
   check("L1 refuses a farm outside the caller's scope with 404", wrongFarm.status === 404, `${wrongFarm.status}`);
 
@@ -307,6 +315,48 @@ try {
   );
   const foreignOrder = await get(`/api/orders/${order.insertId}`, customerB.cookie);
   check("O3 hides another customer's order with 404", foreignOrder.status === 404, `${foreignOrder.status}`);
+
+  // 6. The guards setup cannot prove: the triggers are created after the seed, so the seed never
+  // passes through them. A non-status update must write nothing; a raw status change has no actor.
+  const guardCounts = async () => {
+    const [[row]] = await root.query(
+      `SELECT (SELECT COUNT(*) FROM order_status_history WHERE seller_order_id = ?) AS history,
+              (SELECT COUNT(*) FROM audit_log WHERE table_name = 'seller_orders' AND record_id = ?) AS audit`,
+      [legA.insertId, legA.insertId],
+    );
+    return row;
+  };
+  const beforeGuard = await guardCounts();
+  const [[feeRow]] = await root.query("SELECT fee FROM seller_orders WHERE id = ?", [legA.insertId]);
+  await root.query("UPDATE seller_orders SET fee = fee + 0.01 WHERE id = ?", [legA.insertId]);
+  await root.query("UPDATE seller_orders SET fee = ? WHERE id = ?", [feeRow.fee, legA.insertId]);
+  const afterGuard = await guardCounts();
+  check(
+    "a non-status update writes no history or audit row",
+    num(afterGuard.history) === num(beforeGuard.history) && num(afterGuard.audit) === num(beforeGuard.audit),
+    `history ${beforeGuard.history} -> ${afterGuard.history}, audit ${beforeGuard.audit} -> ${afterGuard.audit}`,
+  );
+
+  await root.query("UPDATE seller_orders SET status = 'cancelled' WHERE id = ?", [legA.insertId]);
+  const [[rawHistory]] = await root.query(
+    "SELECT changed_by FROM order_status_history WHERE seller_order_id = ? ORDER BY id DESC LIMIT 1",
+    [legA.insertId],
+  );
+  const [[rawAudit]] = await root.query(
+    "SELECT actor_id FROM audit_log WHERE table_name = 'seller_orders' AND record_id = ? ORDER BY id DESC LIMIT 1",
+    [legA.insertId],
+  );
+  check(
+    "a status change made outside the app records no actor",
+    rawHistory?.changed_by === null && rawAudit?.actor_id === null,
+    `changed_by ${rawHistory?.changed_by}, actor_id ${rawAudit?.actor_id}`,
+  );
+  const rawPage = await page(`/orders/${order.insertId}`, customerA.cookie);
+  check(
+    "S7 shows a change made outside the app as such",
+    rawPage.html.includes("Direct SQL / outside the app"),
+    `${rawPage.status}`,
+  );
 } finally {
   for (const id of probeIds) {
     await purgeCustomer(root, id).catch((err) => {

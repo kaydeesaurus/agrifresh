@@ -21,7 +21,12 @@ export default async function StaffLegPage({ params }) {
     <main>
       <nav style={{ display: "flex", gap: 12, marginBottom: 8 }}>
         <Link href="/staff/legs">← Legs</Link>
-        <Link href={`/orders/${leg.orderId}`}>Order #{leg.orderId}</Link>
+        {user.role === "admin" ? (
+          <Link href={`/orders/${leg.orderId}`}>Order #{leg.orderId}</Link>
+        ) : (
+          // Farmers have no order-level screen (O3 is customer/admin), so it is text, not a link.
+          <span>Order #{leg.orderId}</span>
+        )}
       </nav>
 
       <h1 style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -102,7 +107,7 @@ export default async function StaffLegPage({ params }) {
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
         {(NEXT_ACTIONS[leg.status] ?? []).map((action) => (
           <LegAction
-            key={action.to}
+            key={`${leg.status}-${action.to}`}
             legId={leg.id}
             to={action.to}
             danger={action.danger}
