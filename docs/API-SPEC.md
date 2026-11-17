@@ -299,11 +299,11 @@ Any of `name`, `description`, `unit`, `price`, `stockQty`, `categoryId`, `imageU
 
 ## 13. Reports
 
-All three accept `?from=YYYY-MM-DD&to=YYYY-MM-DD`; without a range they default to the seeded window. Farmer reports cover the caller's farms; admin reports cover all farms — the sum of farmer totals equals the admin total (FR-68).
+All three accept `?from=YYYY-MM-DD&to=YYYY-MM-DD`; without a range they default to the seeded window. Farmer reports cover the caller's farms; admin reports cover all farms. Each farmer's total equals the admin total restricted to their farms (FR-68); summing every farmer can double-count a farm with two members, which the seed has.
 
 | Endpoint | Returns | Basis |
 |---|---|---|
-| R1 `GET /api/reports/sales` | `{ from, to, basis, legs: n, revenue: "…", byFarm: [...], days: [...], orders }` | Legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; basis labelled in the response and on screen (Q23, BR-26/27). `byFarm[].revenue` is `fn_farm_revenue`; `days` is the latest 30 active days from `v_sales_by_day`; `orders` is `{ count, avgOrder }` from `v_order_summary` for an admin, `null` for a farmer (an order total would include another farm's legs) |
+| R1 `GET /api/reports/sales` | `{ from, to, basis, legs: n, revenue: "…", byFarm: [...], days: [...], orders }` | Legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; basis labelled in the response and on screen (Q23, BR-26/27). `byFarm[].revenue` is `fn_farm_revenue`; `days` is the latest 30 active days from `v_sales_by_day`; `orders` is `{ count }` from `v_order_summary` for an admin, `null` for a farmer (an order total would include another farm's legs) |
 | R2 `GET /api/reports/orders` | `{ from, to, limit, rows: [...] }` — one row per leg: customer, date, leg status, amount | FR-64. A mixed order appears once per leg, with the leg's amount — the order-level amount is the sum of its legs. `rows` is the newest `limit` (100) legs in the range; the response says so |
 | R3 `GET /api/reports/popular` | Products ranked by quantity sold, not by fee revenue; read from `v_product_popularity` so the view-only reporting principal reaches it (Q25) | FR-66, BR-26 |
 

@@ -159,7 +159,7 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | FR-65 | A report shows sales totals | P:73, Q23 | Documented + Decision | Equals Σ line totals + fees for legs not rejected/cancelled (difference ₱0.00) |
 | FR-66 | A report ranks popular products | P:73 | Documented | Top product matches a hand check |
 | FR-67 | Reports accept a date range | P:73, O:58 | Derived | Range filter returns only in-range orders and reconciles |
-| FR-68 | Farmer reports cover their farms; admin reports cover all | P:73, Q7 | Documented + Decision | Sum of farmer totals equals admin total |
+| FR-68 | Farmer reports cover their farms; admin reports cover all | P:73, Q7 | Documented + Decision | Each farmer's total equals the admin total restricted to their farms. The seed gives farm 2 two members, so summing every farmer double-counts it (measured 17,014,301.00 vs 15,448,141.75 on the seeded window) |
 
 ### Rubric-derived system requirements
 

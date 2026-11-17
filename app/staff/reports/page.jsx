@@ -68,7 +68,7 @@ export default async function StaffReportsPage({ searchParams }) {
     return (
       <main>
         <h1>Reports</h1>
-        <RangeForm error={range.error} />
+        <RangeForm from={range.from} to={range.to} error={range.error} />
       </main>
     );
   }
@@ -92,12 +92,7 @@ export default async function StaffReportsPage({ searchParams }) {
       <h2>Sales</h2>
       <p style={{ margin: "0 0 12px" }}>
         <strong>{money(toCents(sales.revenue))}</strong> over {sales.legs} legs
-        {sales.orders && (
-          <>
-            {" "}
-            · {sales.orders.count} orders, average {money(toCents(sales.orders.avgOrder ?? 0))}
-          </>
-        )}
+        {sales.orders && <> · {sales.orders.count} orders</>}
       </p>
 
       {sales.byFarm.length === 0 ? (

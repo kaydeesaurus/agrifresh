@@ -179,10 +179,21 @@ try {
     farmerSales.orders === null,
     String(farmerSales.orders),
   );
+  const farmRevenues = [];
+  for (const row of sales.byFarm) {
+    const [[fn]] = await root.query("SELECT fn_farm_revenue(?, ?, ?) AS revenue", [row.farmId, from, to]);
+    farmRevenues.push([row, fn]);
+  }
   check(
     "R1 byFarm revenue equals fn_farm_revenue on every row",
-    sales.byFarm.every((row) => cents(row.revenue) > 0),
-    `${sales.byFarm.length} farms`,
+    farmRevenues.length > 0 &&
+      farmRevenues.every(([row, fn]) => cents(row.revenue) === cents(fn.revenue)),
+    farmRevenues.map(([row, fn]) => `${row.farm}: ${row.revenue}/${fn.revenue}`).join(", "),
+  );
+  check(
+    "R1 sales-by-day rows stay inside the range",
+    sales.days.length > 0 && sales.days.every((d) => d.date >= from && d.date <= to),
+    `${sales.days.length} days`,
   );
 
   const [[orderCount]] = await root.query(
@@ -259,6 +270,14 @@ try {
     `${badRange.status} ${badBody.error?.code}`,
   );
 
+  const badDate = await api("/api/reports/sales?from=2026-02-31&to=2026-03-01", admin);
+  const badDateBody = await badDate.json();
+  check(
+    "an impossible date is a 400, not a 500",
+    badDate.status === 400 && badDateBody.error?.code === "VALIDATION_ERROR",
+    `${badDate.status} ${badDateBody.error?.code}`,
+  );
+
   const customer = await login("customer0001@example.test");
   const asCustomer = await api("/api/reports/sales", customer);
   check("a customer is refused the reports API", asCustomer.status === 403, `${asCustomer.status}`);
@@ -291,11 +310,24 @@ try {
     farmerPage.html.includes("not rejected or cancelled"),
   );
 
+  const [[lowStock]] = await root.query(
+    "SELECT product_name FROM v_product_stock_alert ORDER BY stock_qty, product_name LIMIT 1",
+  );
+  check(
+    "the low-stock panel shows the view's most urgent row",
+    adminPage.html.includes("Low stock") && adminPage.html.includes(lowStock.product_name),
+    lowStock.product_name,
+  );
+
   const badPage = await page(`/staff/reports?from=${to}&to=${from}`, admin);
   check(
     "S13 reports an inverted range inline",
     badPage.status === 200 && badPage.html.includes("start date is after the end date"),
     `${badPage.status}`,
+  );
+  check(
+    "S13 keeps the dates on an error",
+    badPage.html.includes(`value="${to}"`) && badPage.html.includes(`value="${from}"`),
   );
 } finally {
   await root.end();

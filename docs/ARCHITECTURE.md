@@ -199,7 +199,7 @@ Each rubric feature must be used by a live screen or report (FR-71) — not a to
 | Artifact | Type | Used by | Milestone |
 |---|---|---|---|
 | `v_leg_summary` | view | R1 per-farm rows and R2 order rows (leg total = `Σ line_total + fee`) | M6 |
-| `v_order_summary` | view | R1's admin order count and average order value (the FR-63 roll-up: `leg_count`, `total`, single status or `mixed`) | M6 |
+| `v_order_summary` | view | R1's admin order count (the FR-63 roll-up: `leg_count`, `total`, single status or `mixed`) | M6 |
 | `v_product_stock_alert` | view | S13 low-stock panel (active products under 10 units) | M6 |
 | `v_sales_by_day` | view | S13 sales-by-day table (FR-65, Q23 basis) | M6 |
 | `v_product_popularity` | view | R3 popular products (FR-66, BR-26) — view-only reporting principal cannot read `order_items` (Q25) | M6 |
@@ -272,7 +272,7 @@ Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decisio
 | Concurrency (NFR-05) | No oversell; loser gets a clear error | guarded `UPDATE … WHERE stock_qty >= qty` + `FOR UPDATE` on the cart row and its lines + `REPEATABLE READ` | `tx:check` (M4): two sessions on `stock = 1` → one leg, one `INSUFFICIENT_STOCK`, stock 0; dirty read blocked; `REPEATABLE READ` vs `READ COMMITTED`; a held cart line blocks the checkout | PASSED (M4) |
 | Security (NFR-01..03) | Least privilege, hashed credentials, parameterised SQL | §5, §6 | `grant:check` (refused writes, `1142`), `auth:check` (injection rejected), bcrypt in `08_seed.sql` | PASSED (M2) |
 | Performance (NFR-07, G-9) | ≥ 2× improvement on the benchmark query; `ALL` → `ref`/`range` | `ERD.md` §4 indexes | `EXPLAIN ANALYZE` before/after | NOT RUN |
-| Advanced SQL (FR-71) | Every feature used by a live screen, none decorative | 5 views + 2 functions + 3 subquery panels, read by S13 and R1–R3 | `reports:check` (M6): 33/33 — `agrifresh_ro` reads the views and is refused the base tables, every definer is `agrifresh_admin`, both functions equal the views, R1/R2/R3 match hand SQL, S13 renders the panels for an admin only | PASSED (M6) |
+| Advanced SQL (FR-71) | Every feature used by a live screen, none decorative | 5 views + 2 functions + 3 subquery panels, read by S13 and R1–R3 | `reports:check` (M6): 37/37 - `agrifresh_ro` reads the views and is refused the base tables, every definer is `agrifresh_admin`, both functions equal the views, R1/R2/R3 match hand SQL (per-farm equality on all ten farms), an impossible date is a 400, S13 renders the panels for an admin only | PASSED (M6) |
 | Auditability (NFR-08) | Every status change attributable | `trg_order_status_audit` + `@app_actor_id` | `legs:check` (M5): one history and one `audit_log` row per app change, naming the farmer and the customer; a fee-only update writes neither; a raw CLI status `UPDATE` writes both with a NULL actor | PASSED (M5) |
 | Schema fidelity (NFR-09) | Deployed schema = ERD | `01_schema.sql` is the only DDL | `SHOW CREATE TABLE` vs the ERD slide | NOT RUN |
 | Usability (NFR-11..13) | Legible, labelled, error-shown-early UI | route-handler validation + field errors | demo walkthrough | NOT RUN |

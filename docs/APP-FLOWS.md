@@ -222,7 +222,7 @@ Guards:
 2. **Sales** — legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; the basis is printed on screen (Q23, BR-26/27, FR-65).
 3. **Orders** — customer, date, status, amount (FR-64). A mixed order appears per leg with the leg's amount.
 4. **Popular products** — ranked by quantity, not by fee revenue (FR-66, BR-26).
-5. Farmer reports cover their farms; admin reports cover all; the sum of farmer totals equals the admin total (FR-68).
+5. Farmer reports cover their farms; admin reports cover all. Each farmer's total equals the admin total restricted to their farms; the seed gives one farm two members, so summing every farmer double-counts it (FR-68).
 6. Reports read through the read-only principal over views — a report query cannot mutate anything (Q25, NFR-01).
 
 ---
