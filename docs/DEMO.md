@@ -30,7 +30,11 @@ SELECT COUNT(*) FROM cart_items ci JOIN cart c ON c.id = ci.cart_id WHERE c.cust
 for the cart. Two things do accumulate: pending legs and `audit_log` rows. Pending legs are the one
 to watch — the queue shows the **oldest 100** of a status, and the new legs sit at the bottom. At 32
 pending legs today there is room; after ~60 rehearsals the new leg falls off the list and you must
-use the SQL route in step 7 (or re-seed).
+use the SQL route in step 7 (or re-seed). Check the number before you start, because it only grows:
+
+```sql
+SELECT status, COUNT(*) FROM seller_orders WHERE farm_id IN (1, 2) GROUP BY status; -- pending: 32
+```
 
 **Accounts**
 
@@ -58,7 +62,7 @@ not edit a file while recording — the dev server reloads the page mid-sentence
 | 3:00 | Open the new leg, Confirm | "One legal edge; the trigger writes history and audit for me." |
 | 3:30 | Customer tab, reload the order | "Farm 1 confirmed, farm 2 still pending — that is the whole point." |
 | 3:40 | Reports (farmer window) | "Each panel names the view or subquery it reads." |
-| 4:20 | Sign out, login `' OR 1=1 --` / `x` | "401. The payload is a string, not a predicate." |
+| 4:20 | Sign out, login `'OR'1'='1@mail.test` / `x` | "401. The payload is a string, not a predicate." |
 | 4:35 | Done | — |
 
 If you are ahead, add the farm-scope 404 (step 7b) — it is the strongest single authorization beat.
@@ -125,7 +129,7 @@ page.)
 SELECT so.id, so.farm_id, so.status
 FROM seller_orders so
 JOIN orders o ON o.id = so.order_id
-WHERE o.customer_id = 12
+WHERE o.customer_id = 12 AND so.status = 'pending'
 ORDER BY so.id DESC;
 ```
 
@@ -163,8 +167,13 @@ numbers are in the deck (slide VI.2), and the slow ones are reported, not hidden
 
 ### 9. Injection (4:20)
 
-Sign out → `/login` → email `' OR 1=1 --`, password `x` → **401**. Then close on the sentence:
-"the query is prepared; there is no string concatenation to escape."
+Sign out → `/login` → email `'OR'1'='1@mail.test`, password `x` → **401**. Then close on the
+sentence: "the query is prepared; there is no string concatenation to escape."
+
+Do not type `' OR 1=1 --` here: the email field is `<input type="email">`, so the browser refuses a
+payload with spaces before it is ever sent, and the panel sees a validation bubble instead of the
+401. The quotes-only form is accepted by the field and rejected by the server — which is the point.
+(Checked on the running app: 401 `INVALID_CREDENTIALS`.)
 
 ## Failure handling — what to show if something goes wrong
 
@@ -191,7 +200,7 @@ only the browser.
 - [ ] Leg page after Confirm: timeline entry with the actor.
 - [ ] `audit_log` row for that transition.
 - [ ] Reports screen with the Advanced SQL panels (admin).
-- [ ] Login with `' OR 1=1 --` and the `401`.
+- [ ] Login with `'OR'1'='1@mail.test` and the `401`.
 - [ ] `npm run indexes:check` output — both phases, and the plan column (`Index lookup on …`).
 - [ ] `npm run tx:check` output — the two-session race and the isolation contrast.
 - [ ] `SHOW GRANTS FOR 'agrifresh_app'@'localhost';`, then `REVOKE SELECT ON agrifresh.*` and the

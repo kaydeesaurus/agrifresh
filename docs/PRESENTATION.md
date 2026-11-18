@@ -1,9 +1,10 @@
 # AgriFresh — Final Presentation Deck Content
 
 **Status: content authored; slides, images and video are Lead actions.** Every number and every SQL
-line below is copied from this repository, and each slide names the file it came from, so a claim in
-the deck can be re-checked in one step. Nothing here is invented for the slide: where the outline
-asks for something the system does not have (S15, the audit screen), the slide says so.
+line below is copied from this repository or from a run of it, and each slide names the file it came
+from, so a claim in the deck can be re-checked in one step. Nothing here is invented for the slide:
+where the outline asks for something the system does not have (S15, the audit screen), the slide
+says so.
 
 Presentation outline and rubric weights: `_extracted/outline.md` (outline O:1–O:90, weights
 O:92–O:206). Deck order follows it exactly, ten sections.
@@ -33,7 +34,9 @@ O:92–O:206). Deck order follows it exactly, ten sections.
   status and payment — 14 tables, 3 database principals, 5 views, 2 procedures, 2 triggers,
   2 functions, 9 measured indexes.
 - **Users:** customer (browses, orders, cancels while pending), farmer (owns one or more farms; sees
-  and advances only their own legs), admin (all farms, reports, catalog and slots).
+  and advances only their own legs), admin (every farm, every leg, the reports). Product and slot
+  maintenance screens are **out of v1** (Q35) — catalog rows and schedules come from the seed, so do
+  not promise an admin "manage products" screen on stage.
 - **Scale shown today:** 5,011 users, 20,000 orders, 30,000 legs, 60,000 order lines, 116,595
   history rows — 266,264 rows in total, all from `db/08_seed.sql`.
 
@@ -153,10 +156,11 @@ each of the 7 refusals from the app's own connection, plus 2 allowed writes.
 - Passwords: `bcryptjs` hashes, cost 10, never stored or logged in clear; a wrong password and an
   unknown email return the same `401` (FR-02) so the form cannot be used to enumerate accounts.
 - Sessions: a signed HS256 JWT (user id + role) in an `httpOnly`, `sameSite=lax` cookie, 7 days; the
-  signing key is refused at startup unless it is 32+ characters, so the system fails closed on a
-  placeholder secret. Every route re-reads the user from the database, so a deactivated account
-  stops working before the token expires — but a copied token itself is not revocable, which is
-  marked as a known limit in `lib/session.js` (a denylist table is the upgrade path).
+  signing key must be 32+ characters and the system fails closed without one (no session is issued
+  or accepted, rather than a forgeable default). Every route re-reads the user from the database,
+  so a deactivated account stops working before the token expires — but a copied token itself is
+  not revocable, which is marked as a known limit in `lib/session.js` (a denylist table is the
+  upgrade path).
 - Authorization is **query-scoped, not UI-scoped**: a farmer's queue is filtered by
   `farm_members`, and a leg outside the caller's farms returns **404, not 403** — the system does
   not confirm that someone else's order exists (FR-33). The same check runs inside
@@ -165,15 +169,21 @@ each of the 7 refusals from the app's own connection, plus 2 allowed writes.
 **Slide III.4 — injection.** One live attempt, typed into the real login form:
 
 ```
-email:    ' OR 1=1 --
+email:    'OR'1'='1@mail.test
 password: x
-→ 401
+→ 401   {"code":"INVALID_CREDENTIALS"}
 ```
 
-The payload is data. Every query is a prepared statement (`?` placeholders, `mysql2`); the catalog
-filter is a plain link and a `Number()`, so junk such as `?category=abc` renders the unfiltered
-catalog rather than an error or a query. `npm run auth:check` (14/14) asserts the `401`, the
-indistinguishable failure, and the role guards.
+Use that payload, not `' OR 1=1 --`: the email field is `<input type="email">`, so a payload with
+spaces never leaves the browser (HTML validation stops it and the server sees nothing). Quotes and
+`=` are legal in an email's local part, so this one is sent — and the server treats it as a string,
+not a predicate. Verified against the running app on 2026-11-18; the spaced form is still rejected
+with the same `401` when posted directly.
+
+The catalog filter is a plain link and a `Number()`, so junk such as `?category=abc` renders the
+unfiltered catalog rather than an error or a query. Every query is a prepared statement (`?`
+placeholders, `mysql2`); `npm run auth:check` (14/14) asserts the `401`, the indistinguishable
+failure, and the role guards.
 
 **Slide III.5 — auditing.** `trg_order_status_audit` writes one `order_status_history` row **and**
 one `audit_log` row per real status change, with `@app_actor_id` as the actor — a change made by raw
@@ -188,9 +198,12 @@ One slide per artifact, each naming the screen that uses it — no toy examples.
 
 **IV.1 Subqueries** — the S13 "advanced SQL" panels, all three shapes on one screen:
 
-- dormant customers: correlated `MAX(o.created_at)` + `NOT EXISTS` over the last 30 days;
+- dormant customers: correlated `MAX(o.created_at)` scalar subquery + `NOT EXISTS` over the last
+  30 days;
 - never ordered: `NOT EXISTS (SELECT 1 FROM order_items ...)` against `products`;
-- best seller per farm: a correlated `MAX` inside a per-farm aggregate.
+- best seller per farm: a correlated `NOT EXISTS` — "no product on this farm sold more" — over a
+  per-product aggregate computed once as a derived table (the rewrite that took it from 7.8 s to
+  0.9 s).
 
 **IV.2 Views** — five, all `DEFINER='agrifresh_admin'`, all in `db/11_views.sql`:
 `v_leg_summary` (one row per leg, items + fee), `v_order_summary` (order rolled up; a mixed order
@@ -257,8 +270,8 @@ END;
 ```
 
 Any `SIGNAL` above — empty cart, missing slot, wrong slot type, insufficient stock, or a trigger —
-leaves **no order, no leg, no item, no payment**, and stock and cart unchanged. That is what
-`tx:check` asserts after each refused call, not just what the handler says.
+leaves **no order, no leg, no item, no payment**, and stock and cart unchanged. `checkout:check`
+asserts that after each of its five refusals (M3), not just that the handler exists.
 
 **Slide V.3 — concurrency.** Two sessions check out the last unit at the same time: exactly one leg
 commits, the other gets `409 INSUFFICIENT_STOCK`. Product rows are locked before the decrement
@@ -322,15 +335,18 @@ R2/R3 aggregate 30,000 legs and 60,000 lines through the views — aggregation, 
 cost. R3 also flapped between runs (2,556 ms with a `users`-first join order), which is why no index
 was added for it. This slide is the one that separates "I added indexes" from "I measured indexes".
 
-**Slide VI.4 — the access path, not just the time.** One `EXPLAIN ANALYZE` line, before and after:
+**Slide VI.4 — the access path, not just the time.** The customer-orders query, index invisible
+then visible (quoted from `EXPLAIN ANALYZE` on this dataset, 2026-11-18):
 
 ```
--> Table scan on o  (cost=... rows=20000)            -- index invisible
--> Index lookup on o using idx_orders_customer_date  -- index visible
+-> Table scan on o  (cost=2040 rows=20159) (actual time=0.67..33 rows=20000 loops=1)
+-> Index lookup on o using idx_orders_customer_date (customer_id=12) (reverse)
+       (cost=1.4 rows=4) (actual time=0.0799..0.0838 rows=4 loops=1)
 ```
 
-Times alone can move with the machine; a plan that changes from a scan to a lookup is the durable
-claim. Screenshot the output of `npm run indexes:check` (asset checklist in `DEMO.md`).
+Times alone can move with the machine; a plan that changes from a scan of 20,000 rows to a lookup
+of 4 is the durable claim. Screenshot the output of `npm run indexes:check` (asset checklist in
+`DEMO.md`).
 
 Source: `ERD.md` §4, `PROJECT-PLAN.md` §6 M7.
 
@@ -342,8 +358,8 @@ Run sheet, timings, reset step and fallbacks: **`DEMO.md`**. One line for the sl
 > injection attempt.
 
 What the audience should watch for, in order: prepared-statement login; two farms in one cart; the
-per-farm slot picker; the confirmation page with two legs and two statuses; the farmer's queue
-showing only their farms; the report naming its view; the `401` on `' OR 1=1 --`.
+per-farm slot picker; the confirmation with two legs, each with its own status; the farmer's queue
+showing only their farms; the report naming its view; the `401` on the injected email.
 
 ## VIII. Peer feedback integration — 15%
 
@@ -387,7 +403,8 @@ inside the write; and index claims backed by a script that can be re-run in fron
 
 **Future improvements.** The audit screen (S15) is the declared gap — `audit_log` is written and
 indexed, and no screen reads it. Then: paging for the leg queue (oldest-first, capped at 100), a
-newest-100 cap for R2, and per-product low-stock thresholds instead of the fixed 10.
+visible "showing 100 of N" on R2 and S6 so their caps are not silent, and per-product low-stock
+thresholds instead of the fixed 10.
 
 Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35.
 
