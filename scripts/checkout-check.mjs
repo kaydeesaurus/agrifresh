@@ -58,6 +58,8 @@ const originalStock = {};
 let a;
 let b;
 let customerId = null;
+let deactivated = null;
+let farmOff = null;
 
 try {
   // 1. A throwaway account, registered through the same route a visitor uses.
@@ -231,6 +233,39 @@ try {
   check("refused checkout left stock unchanged", stockZero.stock_qty === 0, `stock ${stockZero.stock_qty}`);
   await root.query("UPDATE products SET stock_qty = ? WHERE id = ?", [originalStock[a.id], a.id]);
 
+  // A product retired, or a farm switched off, after the line was added. The app refuses both on
+  // add (K2), so only SQL reaches this state — and the procedure must still refuse the order
+  // rather than place a partial one (FR-45, FR-13).
+  await root.query("UPDATE products SET is_active = 0 WHERE id = ?", [a.id]);
+  deactivated = a.id;
+  res = await post(
+    "/api/orders",
+    { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: slotA.id }] },
+    cookie,
+  );
+  check(
+    "PRODUCT_UNAVAILABLE when the product was retired after the add",
+    res.status === 409 && (await res.json()).error.code === "PRODUCT_UNAVAILABLE",
+    `HTTP ${res.status}`,
+  );
+  await root.query("UPDATE products SET is_active = 1 WHERE id = ?", [a.id]);
+  deactivated = null;
+
+  await root.query("UPDATE farms SET is_active = 0 WHERE id = ?", [a.farm.id]);
+  farmOff = a.farm.id;
+  res = await post(
+    "/api/orders",
+    { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: slotA.id }] },
+    cookie,
+  );
+  check(
+    "PRODUCT_UNAVAILABLE when the farm is switched off after the add",
+    res.status === 409 && (await res.json()).error.code === "PRODUCT_UNAVAILABLE",
+    `HTTP ${res.status}`,
+  );
+  await root.query("UPDATE farms SET is_active = 1 WHERE id = ?", [a.farm.id]);
+  farmOff = null;
+
   const [[ordersAfter]] = await root.query("SELECT COUNT(*) AS n FROM orders WHERE customer_id = ?", [customerId]);
   check("every refusal wrote no order", ordersAfter.n === ordersBefore.n, `${ordersBefore.n} -> ${ordersAfter.n}`);
 
@@ -286,6 +321,8 @@ try {
   }
 } finally {
   let restored = true;
+  if (deactivated) await root.query("UPDATE products SET is_active = 1 WHERE id = ?", [deactivated]).catch(() => {});
+  if (farmOff) await root.query("UPDATE farms SET is_active = 1 WHERE id = ?", [farmOff]).catch(() => {});
   for (const [id, qty] of Object.entries(originalStock)) {
     await root.query("UPDATE products SET stock_qty = ? WHERE id = ?", [qty, id]).catch(() => {});
     const [[row]] = await root.query("SELECT stock_qty FROM products WHERE id = ?", [id]);

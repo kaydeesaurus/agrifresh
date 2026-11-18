@@ -213,6 +213,9 @@ FROM tmp_legs l JOIN pickup_slots ps ON ps.id = l.slot_id;
 -- 6. Order items: 2 per leg = 60,000, always from the leg's own farm (BR-08) -------
 -- Offsets stay in 1..39 so the 40th product of each farm is never ordered: the M6
 -- "products never ordered" subquery needs real rows too.
+-- shortcut: seeded orders do not decrement products.stock_qty, so seeded stock is a restocked
+-- snapshot, unrelated to what this history sold. The BR-11 invariant holds for orders the app
+-- writes (checkout:check, tx:check). Upgrade only if seed stock must be read as "stock now".
 INSERT INTO order_items (seller_order_id, product_id, qty, unit_price_at_sale)
 SELECT l.id, p.id, 1 + (l.id % 5), p.price
 FROM tmp_legs l

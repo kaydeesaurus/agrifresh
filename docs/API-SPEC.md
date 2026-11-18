@@ -1,6 +1,6 @@
 # AgriFresh — HTTP API Specification
 
-**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17). This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17). P1/P2/F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
 
 **Binding constraints that this contract must satisfy**
 
@@ -20,7 +20,9 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 
 ## 1. Scope of the contract
 
-**In:** registration, login/logout, catalog read, cart, slot availability, checkout, order/leg read, leg transitions, product management, slot management, farm list, reports.
+**In:** registration, login/logout, catalog read, cart, slot availability, slot publishing (F2), checkout, order/leg read, leg transitions, reports.
+
+**Specified but not built (Q35):** product create/edit (P1, P2), the farm list (F1), slot edit (F3) and the farm kill switch (F4). Their screens are out of v1, so the routes do not exist; the sections stay as the design record and return 404 today.
 
 **Out — no endpoint exists for:** payment collection or refund (payment state is a consequence of a leg transition, BR-24), notifications, image upload, search, wishlists, reviews, capacity reservation, password reset (`REQUIREMENTS.md` §7).
 
@@ -73,6 +75,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | `SLOT_INVALID` | 409 | Slot missing, inactive, past, or for another farm | FR-49, FR-51, Q22 |
 | `SLOT_TYPE_MISMATCH` | 409 | Slot type ≠ order fulfillment | FR-49, `ERD.md` invariant 8 |
 | `DELIVERY_ADDRESS_REQUIRED` | 400 | `fulfillment = delivery` without an address | FR-50 |
+| `PRODUCT_UNAVAILABLE` | 409 | A cart line's product was retired, or its farm switched off, after the line was added; nothing is written | FR-45, FR-13 |
 | `ILLEGAL_TRANSITION` | 409 | Target status not reachable from the current one | FR-36, BR-01 |
 | `STOCK_RESTORE_FAILED` | 500 | Refusal during reject/cancel restoration; leg unchanged | BR-13 |
 | `INTERNAL` | 500 | Unexpected failure; generic message, detail only in the server log | FR-74 |
@@ -102,12 +105,12 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | L1 | GET | `/api/legs` | farmer, admin | Leg queue, scoped by membership | FR-33, FR-39 |
 | L2 | GET | `/api/legs/{id}` | farmer, admin, owning customer | Leg detail: slots, fees, payment, history | FR-53, FR-57 |
 | L3 | POST | `/api/legs/{id}/transitions` | farmer, admin, owning customer (cancel only) | Single status-change entry point | FR-34–FR-41 |
-| P1 | POST | `/api/products` | farmer, admin | Create a product for a farm | FR-43 |
-| P2 | PATCH | `/api/products/{id}` | farmer, admin | Edit details, price, stock, `isActive` | FR-44, FR-45, FR-47 |
-| F1 | GET | `/api/farms` | farmer, admin | Farms the caller may act for | FR-04 |
-| F2 | POST | `/api/farms/{farmId}/slots` | farmer, admin | Publish a slot window | FR-54 |
-| F3 | PATCH | `/api/slots/{id}` | farmer, admin | Edit fee, capacity, `isActive` | FR-54 |
-| F4 | PATCH | `/api/farms/{id}` | admin | Activate/deactivate a farm (kill switch) | FR-13, plan risk 7 |
+| P1 | POST | `/api/products` | farmer, admin | **Not built (Q35)** — create a product for a farm | FR-43 |
+| P2 | PATCH | `/api/products/{id}` | farmer, admin | **Not built (Q35)** — edit details, price, stock, `isActive` | FR-44, FR-45, FR-47 |
+| F1 | GET | `/api/farms` | farmer, admin | **Not built (Q35)** — farms the caller may act for | FR-04 |
+| F2 | POST | `/api/slots` | farmer, admin | Publish a slot window (`farmId` in the body) | FR-54 |
+| F3 | PATCH | `/api/slots/{id}` | farmer, admin | **Not built (Q35)** — edit fee, capacity, `isActive` | FR-54 |
+| F4 | PATCH | `/api/farms/{id}` | admin | **Not built (Q35)** — activate/deactivate a farm (kill switch) | FR-13, plan risk 7 |
 | R1 | GET | `/api/reports/sales` | farmer, admin | Sales totals for a date range | FR-65, FR-67 |
 | R2 | GET | `/api/reports/orders` | farmer, admin | Order list for a date range | FR-64, FR-67 |
 | R3 | GET | `/api/reports/popular` | farmer, admin | Products ranked by quantity | FR-66, BR-26 |
@@ -225,8 +228,9 @@ Behaviour, all inside `sp_place_order` (Q20, FR-27, FR-28):
 - Stock checked and decremented in the same transaction; the cart cleared only on success (FR-26, FR-31).
 - `reference` is the display reference derived from `orders.id` (`ORD-` + zero-padded id, D-6); the schema has no reference column and no separate code is stored (`ERD.md` §2.9).
 - `slots` must contain exactly one entry per farm in the cart; a missing or foreign `slotId` → `SLOT_INVALID`.
+- A line whose product is now retired, or whose farm is now inactive, refuses the whole order with `PRODUCT_UNAVAILABLE` rather than silently ordering the rest (FR-45, FR-13). The app cannot create that state — K2 checks both on add — so the check covers a line retired after it was added.
 
-Errors: `EMPTY_CART`, `INSUFFICIENT_STOCK`, `SLOT_INVALID`, `SLOT_TYPE_MISMATCH`, `DELIVERY_ADDRESS_REQUIRED`, `INTERNAL`. Any failure leaves zero rows and unchanged stock (FR-27, NFR-04).
+Errors: `EMPTY_CART`, `PRODUCT_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `SLOT_INVALID`, `SLOT_TYPE_MISMATCH`, `DELIVERY_ADDRESS_REQUIRED`, `INTERNAL`. Any failure leaves zero rows and unchanged stock (FR-27, NFR-04).
 
 ### O2 · `GET /api/orders`
 
@@ -264,7 +268,9 @@ Every accepted transition writes old/new/actor/time through the trigger (FR-37) 
 
 ---
 
-## 11. Product management
+## 11. Product management — P1 and P2 are specified only, not built (Q35)
+
+The v1 staff screens are the leg queue, the leg detail and the reports; the product list and form (S10, S11) were dropped by Q35, so there is no route and no screen. The shapes below are the design record for restoring F6.
 
 ### P1 · `POST /api/products` (farmer, admin)
 
@@ -281,19 +287,19 @@ Any of `name`, `description`, `unit`, `price`, `stockQty`, `categoryId`, `imageU
 
 ---
 
-## 12. Farms and slots (management)
+## 12. Farms and slots (management) — F2 is built; F1, F3 and F4 are not (Q35)
 
-### F1 · `GET /api/farms` (farmer, admin) — `[{ id, name, address, phone, isActive }]`, membership-scoped; admin sees all.
+### F1 · `GET /api/farms` (farmer, admin) — **not built (Q35)**. `[{ id, name, address, phone, isActive }]`, membership-scoped; admin sees all.
 
-### F2 · `POST /api/farms/{farmId}/slots` (farmer, admin)
+### F2 · `POST /api/slots` (farmer, admin)
 
-`{ "type": "delivery", "slotDate": "2026-11-20", "startTime": "08:00", "endTime": "12:00", "capacity": 20, "fee": "20.00" }`
+`{ "farmId": 1, "type": "delivery", "slotDate": "2026-11-20", "startTime": "08:00", "endTime": "12:00", "capacity": 20, "fee": "20.00" }`
 
 `201` slot. A duplicate `(farmId, slotDate, startTime, type)` → `409 CONFLICT` (Q27). `endTime` must be after `startTime`; `fee ≥ 0`; `capacity > 0` (`ERD.md` §2.6). Seeding keeps every farm's slot window rolling 30 days forward so `slot_id NOT NULL` never blocks a demo sale (Q22).
 
-### F3 · `PATCH /api/slots/{id}` — `fee`, `capacity`, `isActive`. Editing a fee does not change legs already placed (Q5, BR-16).
+### F3 · `PATCH /api/slots/{id}` — **not built (Q35)**. `fee`, `capacity`, `isActive`. Editing a fee does not change legs already placed (Q5, BR-16).
 
-### F4 · `PATCH /api/farms/{id}` (admin) — `{ "isActive": false }`. Deactivating a farm removes its products from the catalog and blocks new orders; existing legs remain (FR-13, plan risk 7).
+### F4 · `PATCH /api/farms/{id}` (admin) — **not built (Q35)**. `{ "isActive": false }`. Deactivating a farm removes its products from the catalog and blocks new orders (the checkout check reads `farms.is_active`); existing legs remain (FR-13, plan risk 7).
 
 ---
 

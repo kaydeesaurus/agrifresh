@@ -17,6 +17,7 @@ const REFUSALS = {
   INSUFFICIENT_STOCK: [409, "A product in your cart no longer has enough stock."],
   SLOT_INVALID: [409, "Choose an available collection slot for every farm."],
   SLOT_TYPE_MISMATCH: [409, "The chosen slot does not match how you want to receive the order."],
+  PRODUCT_UNAVAILABLE: [409, "A product in your cart is no longer available. Remove it to continue."],
   DELIVERY_ADDRESS_REQUIRED: [400, "Enter a delivery address."],
 };
 

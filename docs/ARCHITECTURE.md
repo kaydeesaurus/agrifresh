@@ -54,7 +54,7 @@ One machine. The demo is the deployment.
 | Configuration | Environment variables, `.env` untracked | Proposed names in §9; NFR-16 |
 | Network | Loopback only; no TLS, no public hostname | CN-12 |
 
-**Proposed** runtime environment variables: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_REPORT_USER`, `DB_REPORT_PASSWORD`, `SESSION_SECRET`. `.env` and database dumps are never committed (NFR-16). The report principal needs its own credentials because it holds different grants (§5).
+**Proposed** runtime environment variables: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_RO_USER`, `DB_RO_PASSWORD`, `SESSION_SECRET`. `.env` and database dumps are never committed (NFR-16). The report principal needs its own credentials because it holds different grants (§5).
 
 ---
 
@@ -226,10 +226,10 @@ db/           01_schema.sql  07_grants.sql  08_seed.sql
               09_routines.sql (procedures, after the 07 definer they name)
               10_triggers.sql (after the seed, so no seed write passes the guards)
               11_views.sql (views, functions, and the reporting principal's grants)
-              99_benchmarks.sql (before/after runs, M7)
 app/          pages (App Router) + api/ route handlers
 lib/          auth, validation, money, the two DB pools, domain queries
 scripts/      db:setup runner, seed helpers, one probe per milestone
+              (M7's before/after measurement is index-check.mjs, not a SQL file)
 docs/         this documentation set
 ```
 

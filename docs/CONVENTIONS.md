@@ -19,7 +19,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | CV-04 | Application code never contains DDL and never hard-codes column lists outside the data access layer. | Proposed default | §1 |
 | CV-05 | A document that owns a fact (see `README.md` §3) is updated in the same change that alters the fact. No deferred documentation. | Approved | `README.md` §7 |
 
-SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `08_seed` · `09_routines` (procedures, which need the `07` definer to exist first — see `PROJECT-PLAN.md` §11.8) · `10_triggers` (after the seed, so no seed write passes the guards) · `11_views` (views, functions and the reporting principal's grants — Q34) · `99_benchmarks` (measurement runs). The plan's original split (`02_views` … `06_indexes`) was replaced by the numbering the definer rule forces; `PROJECT-PLAN.md` §11.8–§11.9 records why.
+SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `08_seed` · `09_routines` (procedures, which need the `07` definer to exist first — see `PROJECT-PLAN.md` §11.8) · `10_triggers` (after the seed, so no seed write passes the guards) · `11_views` (views, functions and the reporting principal's grants — Q34). There is no benchmark SQL file: M7's measurement is `scripts/index-check.mjs`. The plan's original split (`02_views` … `06_indexes`) was replaced by the numbering the definer rule forces; `PROJECT-PLAN.md` §11.8–§11.9 records why.
 
 ---
 

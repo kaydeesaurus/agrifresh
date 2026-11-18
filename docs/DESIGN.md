@@ -260,13 +260,13 @@ Global: every submit has idle → pending (label change + disabled) → success 
 |---|---|---|---|
 | S1 | "No products in this category yet." + All categories | Catalog query failed → alert with Retry; add refused → "Only 3 left in stock" / "This product is no longer available" | Toast "Added · Cart (3)", count increments, no navigation |
 | S2 | — | **"Email or password is incorrect."** — identical for an unknown email (FR-02) | Redirect to `next` or the role landing |
-| S3 | — | Field-level; duplicate email; farm address or phone missing (Q29) | Customer → `/`; farmer → `/staff/products` with an "Add your first slot" callout |
+| S3 | — | Field-level; duplicate email; farm address or phone missing (Q29) | Both roles → `/`; the dashboard sends a farmer on to `/staff/legs` |
 | S4 | "Your cart is empty" + Browse catalog | Line retired → "Remove to continue"; qty above stock → clamped with a message | Totals update, announced |
 | S5 | Redirect to cart | Stock race (names product **and** farm), slot expired, slot type mismatch, address missing, empty cart, a farm with no slot: "Sta. Rosa Farm has no delivery slots in the next 30 days." | Order created → S7 with banner |
 | S6 | "No orders yet" + Browse catalog | Query failed → alert | — |
 | S7 | — | Cancel refused because the status moved on → re-render with the reason | Chip becomes `cancelled`, stock copy shown |
 | S8 | "No pending legs" | Query failed | Row updates after a transition |
-| S9 | — | Illegal transition → "This leg was already confirmed by someone else." + refresh | Chip and timeline row update |
+| S9 | — | Illegal transition → the server's message ("That status change is not allowed.") inline, the page unchanged until a legal step succeeds | Chip and timeline row update |
 | S13 | "No sales in this range", "No products sold in this range", "No orders in this range", "No product is low on stock"; a farmer also gets no subquery panels | Invalid range (from > to) → inline message under the form, no tables; query failed → error boundary | Every panel renders with the basis label and the range visible; each panel names its view/function |
 | S15 | "No audit rows" | — | Actor `NULL` renders as "Direct SQL / outside the app" (FR-72) |
 

@@ -18,7 +18,9 @@ export const POST = route(async (req) => {
     throw new ApiError(400, "VALIDATION_ERROR", "Quantity must be at least 1.", { qty: "At least 1." });
   }
 
-  // Stock is checked before the cart row is created, so a refused add writes nothing.
+  // The product is read (active, on an active farm) before the line is written, so a retired id is a
+  // 404. The qty-vs-stock check is below, after the cart row exists, so an INSUFFICIENT_STOCK refusal
+  // can leave an empty cart row behind.
   const [products] = await db.query(
     `SELECT p.stock_qty FROM products p JOIN farms f ON f.id = p.farm_id
      WHERE p.id = ? AND p.is_active = 1 AND f.is_active = 1`,

@@ -144,9 +144,14 @@ On the leg page, press **Confirm**. Then:
 - `audit_log` gains a row (before/after count is a nice 10-second aside):
 
 ```sql
-SELECT COUNT(*) FROM audit_log;                      -- 60 seeded today
+SELECT COUNT(*) FROM audit_log;                      -- 0 on a fresh db:setup; +1 per transition
 SELECT action, actor_id, record_id, detail FROM audit_log ORDER BY id DESC LIMIT 1;
 ```
+
+It is 0 because the seed writes no audit rows on purpose — the trigger is the only writer (`08_seed.sql`).
+It grows as the demo runs, and the repository probes also leave rows behind; a probe's raw `UPDATE`
+writes them with a `NULL` actor, which renders like outside tampering. So do not read the count as
+"changes made today" — read the action, the record and the actor.
 
 ### 7b. Optional: the farm-scope 404 (15 s)
 

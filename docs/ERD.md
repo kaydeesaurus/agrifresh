@@ -374,7 +374,7 @@ Written **only** by the trigger; `INSERT`/`UPDATE`/`DELETE` revoked from the app
 | `idx_orders_customer_date` | `orders (customer_id, created_at)` | customer order history | measurable (≈20k) |
 | `idx_items_product` | `order_items (product_id)` | popular products, never-ordered subquery | measurable (≈60k) |
 | `idx_history_leg_date` | `order_status_history (seller_order_id, changed_at)` | leg timeline (FR-37) | measurable |
-| `idx_audit_created` | `audit_log (created_at)` | audit browsing at the defense (S15, not built) | structural — 60 rows at seed, so it scans either way; kept for the log's future size |
+| `idx_audit_created` | `audit_log (created_at)` | audit browsing at the defense (S15, not built) | structural - 0 rows at seed (the trigger is the only writer), ~60 after the M5-M7 probes, so it scans either way; kept for the log's future size |
 | `idx_members_user` | `farm_members (user_id)` | farm-scoping subquery on every farmer/admin request | structural — justify by `EXPLAIN` type |
 | `idx_slots_farm_active_date` | `pickup_slots (farm_id, is_active, slot_date)` | checkout slot picker (FR-49/51) | structural |
 | `uq_legs_order_farm` | `seller_orders (order_id, farm_id)` UQ | order detail and leg listing; also serves the `order_id` prefix — why no separate `seller_orders(order_id)` index exists (Q26) | structural |

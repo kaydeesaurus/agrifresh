@@ -1,6 +1,6 @@
 -- AgriFresh - 01_schema.sql
 -- Physical schema. Normative source: docs/ERD.md (Q1-Q33). 14 tables, no views,
--- no procedures, no triggers, no grants - those live in 02..07 (docs/CONVENTIONS.md).
+-- no procedures, no triggers, no grants - those live in 07..11 (docs/CONVENTIONS.md).
 -- Target: MySQL 8.0.16+ (CHECK constraints are enforced from 8.0.16, CN-15).
 -- Money: DECIMAL(10,2), PHP (Q12). No stored totals (Q18).
 -- DATETIME is server-local (CV-23). Ids: BIGINT UNSIGNED, categories.id INT UNSIGNED.

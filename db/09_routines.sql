@@ -8,7 +8,7 @@
 -- fulfillment choice, an address and the per-farm slot ids.
 --
 -- Numbered 09 rather than 04: the definer is created in 07, and a routine cannot name a user that
--- does not exist yet. scripts/db-setup.mjs runs 01..09 in filename order.
+-- does not exist yet. scripts/db-setup.mjs runs every numbered db/*.sql in filename order (01, 07-11).
 
 DROP PROCEDURE IF EXISTS sp_place_order;
 
@@ -67,6 +67,17 @@ BEGIN
   SELECT COUNT(*) INTO v_lines FROM cart_items WHERE cart_id = v_cart_id FOR UPDATE;
   IF v_lines = 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'EMPTY_CART';
+  END IF;
+
+  -- A product retired, or a farm switched off, after the line was added. The app cannot produce
+  -- this state (K2 checks both), but the panel's SQL console can, and FR-45/FR-13 make such a line
+  -- unorderable. Refused whole: dropping the line silently would place a partial order.
+  IF EXISTS (
+    SELECT 1
+    FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN farms f ON f.id = p.farm_id
+    WHERE ci.cart_id = v_cart_id AND (p.is_active = 0 OR f.is_active = 0)
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'PRODUCT_UNAVAILABLE';
   END IF;
 
   -- The stock rule lives in the guarded UPDATE in the leg loop, where the test and the decrement
