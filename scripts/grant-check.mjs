@@ -62,8 +62,9 @@ for (const [label, sql] of allowed) {
 await conn.rollback();
 
 // DDL runs last: even a denied statement triggers the implicit commit that precedes it, which
-// would otherwise commit the allowed writes above.
-await expectRefused(conn, "DROP TABLE audit_log refused", "DROP TABLE audit_log");
+// would otherwise commit the allowed writes above. The name does not exist on purpose: a
+// privileged DB_USER would otherwise drop a real table while "checking" the refusal.
+await expectRefused(conn, "DROP TABLE refused", "DROP TABLE IF EXISTS no_such_privilege_probe");
 
 await conn.end();
 

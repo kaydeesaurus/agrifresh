@@ -242,7 +242,7 @@ Order detail with per-leg status, as-ordered line prices, slot, fee, payment sta
 
 ### L1 · `GET /api/legs?status=&farmId=`
 
-`200` → queue for the caller's farms (`farm_members`), or all farms for an admin (FR-33, FR-39). Filters: `status` (one of the seven), `farmId` (must be permitted). Farmer A never sees farm B (FR-04, BR-09).
+`200` → `{ legs, limit }`: the queue for the caller's farms (`farm_members`), or all farms for an admin (FR-33, FR-39). Filters: `status` (one of the seven), `farmId` (must be permitted). Farmer A never sees farm B (FR-04, BR-09). Oldest first, at most `limit` (100) rows — the same page S8 renders; there is no paging yet, so a larger filter result is cut (Q35 declares paging a gap).
 
 ### L2 · `GET /api/legs/{id}`
 

@@ -61,7 +61,8 @@ try {
     // cannot name a missing user); the triggers are 10 so they see the seeded rows.
     const files = (await readdir(dbDir)).filter((f) => /^(0[1-9]|1[0-9])_.*\.sql$/.test(f)).sort();
     for (const file of files) {
-      const sql = await readFile(path.join(dbDir, file), "utf8");
+      // 07 and 11 name the schema inside GRANTs, which cannot be parameterised; point them at DB_NAME.
+      const sql = (await readFile(path.join(dbDir, file), "utf8")).replaceAll("`agrifresh`.", "`" + dbName + "`.");
       const started = performance.now();
       await conn.query(sql);
       console.log(`${file.padEnd(24)} ${Math.round(performance.now() - started)}ms`);

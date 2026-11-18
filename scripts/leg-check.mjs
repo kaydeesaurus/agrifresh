@@ -170,9 +170,10 @@ try {
     `${farmerSession.status}/${otherSession.status}/${adminSession.status}`,
   );
 
-  // 1. L1 and L2 scope.
+  // 1. L1 and L2 scope. L1 caps at a page (oldest 100), so every query here is narrowed by status
+  // or farm: an unfiltered queue would return the 100 oldest rows of 30,000 and cut the probes.
   const queue = async (cookie, query = "") => (await get(`/api/legs${query}`, cookie)).json();
-  const farmerQueue = await queue(farmerSession.cookie);
+  const farmerQueue = await queue(farmerSession.cookie, "?status=pending");
   const ids = (farmerQueue.legs ?? []).map((l) => l.id);
   check(
     "L1 gives the farmer their own farms' legs and no other farm's",
@@ -181,9 +182,17 @@ try {
       (farmerQueue.legs ?? []).every((l) => ownFarmIds.includes(num(l.farm.id))),
     `${ids.length} legs, ${(farmerQueue.legs ?? []).length} visible, farms ${JSON.stringify(ownFarmIds)}`,
   );
-  check("L1 hides another farm's leg from a non-member", !(await queue(otherSession.cookie)).legs.some((l) => l.id === legA.insertId));
-  const adminQueue = await queue(adminSession.cookie);
-  check("L1 gives an admin every farm", adminQueue.legs.some((l) => l.id === legA.insertId) && adminQueue.legs.some((l) => l.id === legB.insertId));
+  check("L1 reports the page size it applied", farmerQueue.limit === 100, `${farmerQueue.limit}`);
+  check(
+    "L1 hides another farm's leg from a non-member",
+    !(await queue(otherSession.cookie, "?status=pending")).legs.some((l) => l.id === legA.insertId),
+  );
+  const adminQueue = await queue(adminSession.cookie, `?farmId=${farm.farm_id}&status=pending`);
+  const adminOther = await queue(adminSession.cookie, `?farmId=${secondFarm.id}&status=pending`);
+  check(
+    "L1 gives an admin every farm",
+    adminQueue.legs.some((l) => l.id === legA.insertId) && adminOther.legs.some((l) => l.id === legB.insertId),
+  );
   const deliveredLegs = (await queue(farmerSession.cookie, "?status=delivered")).legs;
   check(
     "L1 filters by status",

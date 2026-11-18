@@ -429,7 +429,7 @@ the browser.
 |---|---|
 | ERD PNG (render `ERD.md` §1 at mermaid.live) | slide II.1 |
 | `CREATE TABLE products` screenshot or text (text above is exact) | slide II.3 |
-| `SHOW GRANTS` for `agrifresh_app`, then the revoked read failing with `1142` | slides III.1–III.2 |
+| `SHOW GRANTS` for `agrifresh_app`, then the revoked read failing with `1142` (re-grant afterwards: `GRANT SELECT ON agrifresh.* TO 'agrifresh_app'@'localhost'`) | slides III.1–III.2 |
 | injection attempt screenshot (form + `401`) | slide III.4 |
 | `audit_log` row for the confirmed leg | slides III.5, VII |
 | catalog page 1 and page 2 (the two Pechays) | slide VII |

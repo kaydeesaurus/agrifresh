@@ -22,7 +22,10 @@ export const GET = route(async (req) => {
     }
   }
 
-  const legs = await listLegs(user, { status, farmId });
+  // Same page size as S8: an unfiltered queue is 30,000 rows (1.3 s) and no screen pages past it.
+  // shortcut: no paging yet; `limit` in the response is how a client knows the list was cut.
+  const LIMIT = 100;
+  const legs = await listLegs(user, { status, farmId, limit: LIMIT });
   if (legs === null) throw new ApiError(404, "NOT_FOUND", "Farm not found.");
-  return Response.json({ legs });
+  return Response.json({ legs, limit: LIMIT });
 });
