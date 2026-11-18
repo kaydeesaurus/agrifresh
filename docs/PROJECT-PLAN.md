@@ -161,7 +161,7 @@ The views: `v_leg_summary` (one row per leg; total = items + fee), `v_order_summ
 
 Speed before M7 (page timings; the EXPLAIN baseline is captured in M7 below, by turning the indexes off): S13 is about 5.3 s for an admin and 3.7 s for a farmer with the seed loaded; the heaviest single cost is the `v_leg_summary` aggregation at about 1.4 s, then `v_order_summary` 1.8 s and `v_product_popularity` 2.3 s. The best-seller query was rewritten from a per-candidate correlated `GROUP BY` (7.8 s) to two derived aggregates (0.9 s) because that was an algorithmic cost, not an index one; the rest belongs in M7's before/after table.
 
-Not built: S10–S12 and S14 are out of v1 (Q35), S15 remains the one declared gap, and R2 shows the newest 100 legs because the range report has no paging.
+Not built: S12 and S14 are out of v1 (Q35); S10/S11 were restored after the freeze (Q36, below). S15 remains the one declared gap, and R2 shows the newest 100 legs because the range report has no paging.
 
 **M7 — Indexing + before/after measurement** (~1 day) — rubric Indexing 10%
 Candidate indexes: `seller_orders(farm_id, status, created_at)`, `orders(customer_id, created_at)`, `order_items(product_id)`, `order_status_history(seller_order_id, changed_at)`, `audit_log(created_at)`, `farm_members(user_id)`, `pickup_slots(farm_id, is_active, slot_date)`, `products(is_active, farm_id)`, `products(category_id)` (Q28, structural). No separate `seller_orders(order_id)` index — `UQ(order_id, farm_id)` already serves that prefix.
@@ -203,6 +203,11 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 
 **Status: content authored 2026-11-18 — capture pending, not PASSED.** The three artefacts that can be written from the repository exist: `PRESENTATION.md` (ten sections in the outline's order, each slide quoting a real number or SQL line and naming its source document), `DEMO.md` (run sheet timed to 4:40, reset SQL, the leg-id fallback, failure/fallback table, screenshot and video shot lists) and `FEEDBACK-LOG.md` (the table plus the rule that no row is invented). What remains cannot be fabricated and is a Lead action: building the slides, rendering the ERD PNG, capturing the `EXPLAIN`/`SHOW GRANTS`/injection screenshots, recording the video, and entering the feedback rows from the checkpoints. M8 is not PASSED until those exist; the deck can be presented from the two documents, but the rubric's "evidence feedback was received" needs the log's rows.
 
+**Post-freeze — F6 product management (P1, P2, S10, S11)** (2026-11-18, Lead order; Q36)
+Restores the feature Q35 had left out: a farmer (or an admin) creates, edits and retires products. No schema or grant change — `products` already held every column and `agrifresh_app` already held `INSERT`/`UPDATE` — and no procedure, because a product is one row. `POST /api/products`, `PATCH /api/products/{id}`, `/staff/products` and the shared `/staff/products/[id]` form; price remains a decimal string (Q12), retirement is `isActive: false`, and there is no `DELETE`.
+
+**Status: implemented 2026-11-18 — PASSED.** `npm run products:check` passes 27/27 against the dev server: create, edit and retire through the routes; another farm's id and a non-member get 404; 401/403 by role; five validation refusals with the field map; the empty patch; the absent `DELETE` (405); retirement disappearing from C1 and from a new cart add, while a line added before the retirement is refused at checkout as `PRODUCT_UNAVAILABLE` (409); and FR-47's snapshot — a later price edit leaves `order_items.unit_price_at_sale` and `line_total` unchanged. Probe products are hard-deleted (a probe, not the app) and the touched seed price restored, so row counts return to the run's baseline. `checkout:check` 33/33, `legs:check` 39/39, `reports:check` 37/37, `grant:check` 9/9 and `build` still pass. Not covered: browser acceptance by a human (headless browsers produce no output here); `db:setup` remains the reset before capture.
+
 ## 7. Verification map
 
 | Rubric | Evidence to produce |
@@ -233,7 +238,7 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 2. Workstream ownership (proposed split in §10 Q19) — pending team confirmation, no design impact.
 3. Application-flow open question **OQ-4** (`users.phone` nullability) — details in `APP-FLOWS.md` §14. Does not block M1. OQ-1 is resolved by Q32 and OQ-3 by Q33.
 
-## 10. Lead decisions (Q1–Q35)
+## 10. Lead decisions (Q1-Q36)
 
 | Q | Decision |
 |---|---|
@@ -273,6 +278,7 @@ Slides following the outline's ten sections; ERD image; `CREATE TABLE`/`GRANT`/p
 | Q33 | Payments have two states, `unpaid` and `paid`. `refunded` is dropped: payment becomes `paid` only on `delivered`, while cancel and reject only happen earlier, so nothing was ever collected. Removes an unreachable branch and the false "payment is marked refunded" copy; closes OI-8 |
 | Q34 | Views and functions live in `db/11_views.sql`, after `07_grants.sql`, because `CREATE ... DEFINER='agrifresh_admin'` fails with `ERROR 1449` unless the definer already exists. The file also holds the `agrifresh_ro` `SELECT` grants (MySQL refuses a grant naming an object that does not exist) and its `EXECUTE` grants on the two functions. `scripts/db-setup.mjs` runs `01..11`; `99_benchmarks.sql` stays outside setup |
 | Q35 | S10–S12 and S14 are out of v1: no milestone owned them, and Q30 already ruled out staff CRUD screens. M6 ships S13 only. S15 stays the one declared gap until a milestone claims it |
+| Q36 | Q35 is narrowed after the freeze: F6 is back in v1 as P1/P2 plus S10/S11 (Lead order, 2026-11-18). S12 (slots) and S14 (farms) stay out. No schema, grant or procedure change; the catalog, the cart and checkout behave as before except that a retired product is now reachable through the app, which the M1 `PRODUCT_UNAVAILABLE` guard already covered |
 
 ## 11. Deviations from the proposal
 

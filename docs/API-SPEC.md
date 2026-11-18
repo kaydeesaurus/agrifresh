@@ -1,6 +1,6 @@
 # AgriFresh — HTTP API Specification
 
-**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17). P1/P2/F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17); after the freeze, Q36 restored F6 and P1/P2 (with S10/S11) were built (2026-11-18). F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
 
 **Binding constraints that this contract must satisfy**
 
@@ -20,9 +20,9 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 
 ## 1. Scope of the contract
 
-**In:** registration, login/logout, catalog read, cart, slot availability, slot publishing (F2), checkout, order/leg read, leg transitions, reports.
+**In:** registration, login/logout, catalog read, cart, slot availability, slot publishing (F2), checkout, order/leg read, leg transitions, product management (P1, P2), reports.
 
-**Specified but not built (Q35):** product create/edit (P1, P2), the farm list (F1), slot edit (F3) and the farm kill switch (F4). Their screens are out of v1, so the routes do not exist; the sections stay as the design record and return 404 today.
+**Specified but not built (Q35):** the farm list (F1), slot edit (F3) and the farm kill switch (F4). Their screens are out of v1, so the routes do not exist; the sections stay as the design record and return 404 today.
 
 **Out — no endpoint exists for:** payment collection or refund (payment state is a consequence of a leg transition, BR-24), notifications, image upload, search, wishlists, reviews, capacity reservation, password reset (`REQUIREMENTS.md` §7).
 
@@ -105,8 +105,8 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | L1 | GET | `/api/legs` | farmer, admin | Leg queue, scoped by membership | FR-33, FR-39 |
 | L2 | GET | `/api/legs/{id}` | farmer, admin, owning customer | Leg detail: slots, fees, payment, history | FR-53, FR-57 |
 | L3 | POST | `/api/legs/{id}/transitions` | farmer, admin, owning customer (cancel only) | Single status-change entry point | FR-34–FR-41 |
-| P1 | POST | `/api/products` | farmer, admin | **Not built (Q35)** — create a product for a farm | FR-43 |
-| P2 | PATCH | `/api/products/{id}` | farmer, admin | **Not built (Q35)** — edit details, price, stock, `isActive` | FR-44, FR-45, FR-47 |
+| P1 | POST | `/api/products` | farmer, admin | Create a product for a farm | FR-43 |
+| P2 | PATCH | `/api/products/{id}` | farmer, admin | Edit details, price, stock, `isActive` | FR-44, FR-45, FR-47 |
 | F1 | GET | `/api/farms` | farmer, admin | **Not built (Q35)** — farms the caller may act for | FR-04 |
 | F2 | POST | `/api/slots` | farmer, admin | Publish a slot window (`farmId` in the body) | FR-54 |
 | F3 | PATCH | `/api/slots/{id}` | farmer, admin | **Not built (Q35)** — edit fee, capacity, `isActive` | FR-54 |
@@ -154,7 +154,7 @@ Role is always `customer`; a `role` field in the body is ignored (FR-08).
 
 ### C1 · `GET /api/products?categoryId=&farmId=&page=`
 
-`200` → `{ "items": [ ... ], "page": 1, "pageSize": 24, "total": 412, "totalPages": 18 }`, where each item is `{ id, name, description, unit, price, stockQty, imageUrl, available, category: { id, name }, farm: { id, name } }`. `page` defaults to 1; page size is fixed at 24 (D-7).
+`200` → `{ "items": [ ... ], "page": 1, "pageSize": 24, "total": 412, "totalPages": 18 }`, where each item is `{ id, name, description, unit, price, stockQty, imageUrl, available, isActive, category: { id, name }, farm: { id, name } }`. `page` defaults to 1; page size is fixed at 24 (D-7). `isActive` is always `true` here — the C1 filter only returns active products — but P1/P2 return the same item shape, retired included.
 
 - Only `products.is_active = 1` on `farms.is_active = 1` (FR-13).
 - `available` is `stockQty > 0`; a zero-stock product is still listed and marked unavailable (FR-12).
@@ -268,22 +268,23 @@ Every accepted transition writes old/new/actor/time through the trigger (FR-37) 
 
 ---
 
-## 11. Product management — P1 and P2 are specified only, not built (Q35)
+## 11. Product management — P1 and P2 (built)
 
-The v1 staff screens are the leg queue, the leg detail and the reports; the product list and form (S10, S11) were dropped by Q35, so there is no route and no screen. The shapes below are the design record for restoring F6.
+Q36 restored F6 after the freeze: S10 (`/staff/products`) and S11 (`/staff/products/[id]`, `new` creates) render these two routes, and `npm run products:check` is the evidence. A product is never deleted and `farmId` is not patchable, so a product never changes farm.
 
 ### P1 · `POST /api/products` (farmer, admin)
 
 `{ "farmId": 3, "categoryId": 2, "name": "Kangkong", "description": "...", "unit": "bundle", "price": "15.00", "stockQty": 40, "imageUrl": "/produce/kangkong.jpg" }`
 
-`201` → product. A farmer may only target a farm they are a member of (FR-46); admin any (FR-39). Appears in the catalog immediately (FR-43). `201` body is the same item shape as C1.
+`201` → the same item shape as C1. A farmer may only target a farm they are a member of (FR-46); admin any (FR-39); another farm's `farmId` is `404 NOT_FOUND`, not `403`, so the response never confirms the farm exists. Appears in the catalog immediately (FR-43). `name` ≤ 150, `unit` ≤ 20, `price` a decimal string ≥ 0 with at most two decimals (Q12), `stockQty` a whole number ≥ 0, `categoryId` an existing id or `null`; a bad field is `400 VALIDATION_ERROR` with the per-field map.
 
 ### P2 · `PATCH /api/products/{id}` (farmer, admin)
 
-Any of `name`, `description`, `unit`, `price`, `stockQty`, `categoryId`, `imageUrl`, `isActive`.
+Any subset of `name`, `description`, `unit`, `price`, `stockQty`, `categoryId`, `imageUrl`, `isActive`. `200` → the C1 item shape.
 
+- A product outside the caller's farms, or one that does not exist, is `404 NOT_FOUND` (FR-46). A body with no known field is `400 VALIDATION_ERROR`; an invalid field is the same 400 with `fields`.
 - `price`, `stockQty` changes never touch placed legs — the line keeps `unit_price_at_sale` (FR-47, BR-15).
-- `isActive: false` retires the product: hidden from the catalog, unorderable, still visible on old orders (FR-45, Q10, BR-18). **Products are never deleted**; no `DELETE` route exists.
+- `isActive: false` retires the product: hidden from the catalog, unorderable, still visible on old orders (FR-45, Q10, BR-18). A retired product can still be edited and re-activated. **Products are never deleted**; no `DELETE` route exists.
 
 ---
 

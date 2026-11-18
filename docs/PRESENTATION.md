@@ -34,9 +34,10 @@ O:92–O:206). Deck order follows it exactly, ten sections.
   status and payment — 14 tables, 3 database principals, 5 views, 2 procedures, 2 triggers,
   2 functions, 9 measured indexes.
 - **Users:** customer (browses, orders, cancels while pending), farmer (owns one or more farms; sees
-  and advances only their own legs), admin (every farm, every leg, the reports). Product and slot
-  maintenance screens are **out of v1** (Q35) — catalog rows and schedules come from the seed, so do
-  not promise an admin "manage products" screen on stage.
+  and advances only their own legs, and manages their own products), admin (every farm, every leg,
+  the reports, and product management on any farm). Slot and farm maintenance screens are **out of
+  v1** (Q35) — schedules and the farm kill switch come from the seed, so do not promise a slot or
+  farm screen on stage.
 - **Scale shown today:** 5,011 users, 20,000 orders, 30,000 legs, 60,000 order lines, 116,595
   history rows — 266,264 rows in total, all from `db/08_seed.sql`.
 
@@ -404,7 +405,7 @@ indexed, and no screen reads it. Then: paging for the leg queue (oldest-first, c
 visible "N of M" on R2 (100) and S6 (50) so their caps are not silent, and per-product low-stock
 thresholds instead of the fixed 10.
 
-Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35.
+Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35-Q36.
 
 ## X. Q&A — prepared answers
 
@@ -418,7 +419,7 @@ Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35.
 | What happens if stock runs out mid-checkout? | Guarded `UPDATE` + `ROW_COUNT()` → `409 INSUFFICIENT_STOCK`, whole transaction rolled back. | `09_routines.sql`, `tx:check` |
 | Is the price on an old order still right? | Yes — `unit_price_at_sale` and `seller_orders.fee` are snapshots. | `01_schema.sql`, Q18 |
 | Can you revoke a session? | Not the token itself (stateless, 7 days); deactivating the user stops every request because each one re-reads the row. A denylist is the documented upgrade. | `lib/session.js` |
-| What is not built? | S15 audit screen; queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35 |
+| What is not built? | S15 audit screen; the S12 slot and S14 farm screens; queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35-Q36 |
 
 ## Asset checklist
 

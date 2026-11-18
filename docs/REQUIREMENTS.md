@@ -1,6 +1,6 @@
 # AgriFresh — Requirements Baseline
 
-Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding. Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
+Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding, and Q36 (2026-11-18) restored F6 as P1/P2 plus S10/S11. Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
 
 **Source codes:** `P:nn` = line in `_extracted/proposal.md` · `O:nn` = line in `_extracted/outline.md` · `Qn` = Lead ruling, plan §10.
 

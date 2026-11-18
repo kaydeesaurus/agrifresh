@@ -17,6 +17,7 @@
     "checkout:check": "node --env-file=.env scripts/checkout-check.mjs",
     "tx:check": "node --env-file=.env scripts/tx-check.mjs",
     "legs:check": "node --env-file=.env scripts/leg-check.mjs",
+    "products:check": "node --env-file=.env scripts/products-check.mjs",
     "reports:check": "node --env-file=.env scripts/reports-check.mjs",
     "indexes:check": "node --env-file=.env scripts/index-check.mjs"
   },

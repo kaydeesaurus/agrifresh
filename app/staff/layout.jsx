@@ -19,6 +19,7 @@ export default function StaffLayout({ children }) {
       >
         <nav style={{ display: "flex", gap: 12 }}>
           <Link href="/staff/legs">Legs</Link>
+          <Link href="/staff/products">Products</Link>
           <Link href="/staff/reports">Reports</Link>
           <Link href="/">Catalog</Link>
         </nav>
