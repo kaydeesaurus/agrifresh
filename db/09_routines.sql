@@ -54,6 +54,20 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'DELIVERY_ADDRESS_REQUIRED';
   END IF;
 
+  -- A product retired, or a farm switched off, after the line was added. The app cannot produce
+  -- this state (K2 checks both), but the panel's SQL console can, and FR-45/FR-13 make such a line
+  -- unorderable. Refused whole: dropping the line silently would place a partial order. Read before
+  -- START TRANSACTION on purpose: inside it, the statement shifted the two-checkout race into an
+  -- S->X upgrade deadlock (tx:check), and this check needs no locks to be correct enough.
+  IF EXISTS (
+    SELECT 1
+    FROM cart c JOIN cart_items ci ON ci.cart_id = c.id
+    JOIN products p ON p.id = ci.product_id JOIN farms f ON f.id = p.farm_id
+    WHERE c.customer_id = p_customer_id AND (p.is_active = 0 OR f.is_active = 0)
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'PRODUCT_UNAVAILABLE';
+  END IF;
+
   START TRANSACTION;
 
   -- The cart row and its lines are locked together, so two checkouts by the same customer
@@ -67,17 +81,6 @@ BEGIN
   SELECT COUNT(*) INTO v_lines FROM cart_items WHERE cart_id = v_cart_id FOR UPDATE;
   IF v_lines = 0 THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'EMPTY_CART';
-  END IF;
-
-  -- A product retired, or a farm switched off, after the line was added. The app cannot produce
-  -- this state (K2 checks both), but the panel's SQL console can, and FR-45/FR-13 make such a line
-  -- unorderable. Refused whole: dropping the line silently would place a partial order.
-  IF EXISTS (
-    SELECT 1
-    FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN farms f ON f.id = p.farm_id
-    WHERE ci.cart_id = v_cart_id AND (p.is_active = 0 OR f.is_active = 0)
-  ) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'PRODUCT_UNAVAILABLE';
   END IF;
 
   -- The stock rule lives in the guarded UPDATE in the leg loop, where the test and the decrement
