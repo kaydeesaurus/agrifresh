@@ -75,7 +75,8 @@ try {
   customerId = who.user?.id;
   check("a throwaway customer is created and signed in", registered.status === 201 && Boolean(cookie), `HTTP ${registered.status}`);
 
-  // 2. Catalog: 24 per page, availability derived from stock.
+  // 2. Catalog: 24 per page, availability derived from stock, and the Q37 search box (name or
+  //    farm name, wildcards literal, an injected payload inert).
   const page1 = await (await get("/api/products?page=1")).json();
   check(
     "C1 returns 24 of the total",
@@ -83,6 +84,37 @@ try {
     `${page1.items?.length} items of ${page1.total}`,
   );
   check("C1 availability follows stock", page1.items.every((i) => i.available === (i.stockQty > 0)));
+
+  // Q37: one box searches product names and farm names over the same C1 contract.
+  const seed = page1.items[0];
+  const byName = await (await get(`/api/products?q=${encodeURIComponent(seed.name)}`)).json();
+  check(
+    "C1 search matches a product name",
+    byName.total >= 1 && byName.items.some((i) => i.name === seed.name),
+    `${byName.total} for "${seed.name}"`,
+  );
+  const farmName = seed.farm.name;
+  const byFarm = await (await get(`/api/products?q=${encodeURIComponent(farmName)}`)).json();
+  check(
+    "C1 search matches a farm name",
+    byFarm.total >= 1 && byFarm.items.every((i) => i.farm.name === farmName),
+    `${byFarm.total} for "${farmName}"`,
+  );
+  const category = seed.category;
+  const narrow = category
+    ? await (await get(`/api/products?q=${encodeURIComponent(seed.name)}&categoryId=${category.id}`)).json()
+    : null;
+  check(
+    "C1 search combines with the category filter",
+    !category || (narrow.total >= 1 && narrow.items.every((i) => i.category?.id === category.id)),
+  );
+  const wildcard = await (await get("/api/products?q=%25")).json();
+  const injection = await (await get(`/api/products?q=${encodeURIComponent("' OR 1=1 --")}`)).json();
+  check(
+    "C1 search treats wildcards and SQL as text",
+    wildcard.total === 0 && injection.total === 0,
+    `% -> ${wildcard.total}, payload -> ${injection.total}`,
+  );
 
   // Two products from different farms, so one order has two legs.
   a = page1.items.find((i) => i.stockQty >= 2);

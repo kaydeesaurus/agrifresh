@@ -54,7 +54,7 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 
 | ID | Route | Shell | Purpose | FR |
 |---|---|---|---|---|
-| S1 | `/` | Public | Catalog: grid, category chips, pagination, qty + add, description disclosure | FR-11, 12, 13, 14, 15, 21, 22 |
+| S1 | `/` | Public | Catalog: search box (produce or farm, Q37), category chips, pagination, qty + add, description disclosure | FR-11, 12, 13, 14, 15, 21, 22 |
 | S2 | `/login` | Public | Login; one generic failure message | FR-02, 03, 04, 07 |
 | S3 | `/register` | Public | Customer/farmer registration; farm fields on the farmer branch | FR-01, 08, 09, 10 |
 | S4 | `/cart` | Customer | Farm-grouped lines, qty edit, remove, subtotal | FR-16…21 |
@@ -74,7 +74,7 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 | — | error boundary | All | "Something went wrong. Try again." No stack trace | FR-74 |
 | — | loading skeleton | All | Per-route skeleton shells | NFR-11 |
 
-**Deliberately absent:** product detail page (D-1…D-8 bundle, T-1), search, password reset, notifications, charts, ratings, wishlists, dashboards. S12 and S14 are designed but out of v1 (Q35): no milestone owned them, and slots and farms come from the seed. S15 sits outside the ten required functionalities — it exists as a demonstration surface for FR-72 and must be introduced as such; it is the one declared gap.
+**Deliberately absent:** product detail page (D-1…D-8 bundle, T-1), password reset, notifications, charts, ratings, wishlists, dashboards. S12 and S14 are designed but out of v1 (Q35): no milestone owned them, and slots and farms come from the seed. S15 sits outside the ten required functionalities — it exists as a demonstration surface for FR-72 and must be introduced as such; it is the one declared gap.
 
 ---
 
@@ -115,6 +115,7 @@ Staff shell (farmer | admin)
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ AgriFresh   Catalog                            Cart (2)   Orders   Karl ▾  │
 ├────────────────────────────────────────────────────────────────────────────┤
+│ Search [ produce or farm            ] [Search]                             │
 │ Fresh from the farm                                       24 of 412 products│
 │ (All) (Leafy greens) (Roots & tubers) (Fruits) (Herbs)      ← chips, 1 row │
 │ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐                        │
@@ -134,7 +135,7 @@ Staff shell (farmer | admin)
 - Card: 4:3 image (`image_url`, else a deterministic placeholder), name (2-line clamp), farm name, price/unit, stock figure, stepper, Add.
 - Description opens in a **"Details" disclosure inside the card** — no product route (T-1, Q30). The disclosure renders the description already present in the catalog payload.
 - Stock `0` → stepper and Add disabled with an "Unavailable" label; the card stays visible so FR-11's stock field renders for every product.
-- 24 per page (D-7), server-rendered. Category chips are links that reset to page 1 — they work without client JS and they are the parameterised input used for the injection test (plan M2).
+- 24 per page (D-7), server-rendered. The search form and category chips are plain GET controls that reset to page 1 — they work without client JS, and the `q` box is the text input used for the injection test (Q37, plan M2).
 - Retired products and inactive farms are absent (FR-13, FR-45).
 
 ### S5 — Checkout
@@ -428,6 +429,6 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 ## 17. Risks
 
 1. **Leg-model confusion** is the top product risk. Mitigations are the farm grouping in cart and checkout plus the one-liner above the picker. It has not been tested with a real customer.
-2. **400 products with no search** makes the long tail reachable only by category paging.
+2. **Catalog size and search**: 400 products are reachable by category paging and the Q37 name/farm search; a leading-wildcard `LIKE` scans the table (1-3 ms at this size) and would need FULLTEXT at scale.
 3. **No notifications** means a customer's status only moves when they look; the copy admits this rather than implying live tracking.
 4. **Demo timing** — checkout and leg detail must be operable without scrolling at 1366×768; verify in build, not on the slide.

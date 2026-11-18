@@ -12,6 +12,7 @@ export const GET = route(async (req) => {
       categoryId: Number(params.get("categoryId")) || undefined,
       farmId: Number(params.get("farmId")) || undefined,
       page: Number(params.get("page")) || 1,
+      q: params.get("q"),
     }),
   );
 });

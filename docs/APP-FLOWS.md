@@ -83,7 +83,7 @@ Post-login landing: customer → catalog; farmer and admin → `/staff/legs` (Q3
 
 1. Catalog lists active products of active farms, each with name, image, description, price, stock and **farm name** (FR-11, FR-13, FR-14).
 2. Zero-stock products remain listed, marked unavailable; add-to-cart is refused (FR-12).
-3. Optional category filter (M3). No search, no wishlist.
+3. Optional category filter (M3) and one search box over produce or farm names (Q37). No wishlist.
 4. Add-to-cart requires a session; an anonymous click redirects to login and returns to the catalog at that product (FR-22; no product detail page — Q30).
 5. Quantity above stock is refused and the cart is unchanged (FR-19). One line per product; re-adding increases the quantity (FR-21).
 6. Cart shows line totals and a cart total before checkout (FR-18), computed live, never stored (Q18).

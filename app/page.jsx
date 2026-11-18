@@ -9,14 +9,22 @@ import { listCategories, listProducts } from "@/lib/catalog";
 export default async function Home({ searchParams }) {
   const params = await searchParams;
   const categoryId = Number(params.categoryId) || undefined;
+  const q = String(params.q ?? "").trim().slice(0, 100);
   const [catalog, categories, user] = await Promise.all([
-    listProducts({ categoryId, page: Number(params.page) || 1 }),
+    listProducts({ categoryId, q, page: Number(params.page) || 1 }),
     listCategories(),
     currentUser(),
   ]);
 
-  const query = (page) =>
-    `/?${categoryId ? `categoryId=${categoryId}&` : ""}page=${page}`;
+  // Every control keeps the other filters and resets to page 1, so a search survives a chip
+  // click and a category survives the next page.
+  const link = ({ category = categoryId, search = q, page = 1 } = {}) => {
+    const sp = new URLSearchParams();
+    if (category) sp.set("categoryId", category);
+    if (search) sp.set("q", search);
+    if (page > 1) sp.set("page", page);
+    return `/?${sp.toString()}`;
+  };
 
   return (
     <main>
@@ -57,12 +65,29 @@ export default async function Home({ searchParams }) {
         {catalog.items.length} of {catalog.total} products
       </p>
 
+      <form method="get" action="/" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+        {categoryId && <input type="hidden" name="categoryId" value={categoryId} />}
+        <label style={{ display: "flex", gap: 8, alignItems: "center", flex: 1 }}>
+          <span>Search</span>
+          <input
+            type="search"
+            name="q"
+            defaultValue={q}
+            maxLength={100}
+            placeholder="produce or farm"
+            aria-label="Search produce or farm"
+            style={{ flex: 1, minWidth: "12rem" }}
+          />
+        </label>
+        <button type="submit">Search</button>
+      </form>
+
       <nav style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
-        <Link href="/" aria-current={categoryId ? undefined : "page"}>
+        <Link href={link({ category: "" })} aria-current={categoryId ? undefined : "page"}>
           All
         </Link>
         {categories.map((c) => (
-          <Link key={c.id} href={`/?categoryId=${c.id}`} aria-current={categoryId === c.id ? "page" : undefined}>
+          <Link key={c.id} href={link({ category: c.id })} aria-current={categoryId === c.id ? "page" : undefined}>
             {c.name}
           </Link>
         ))}
@@ -109,13 +134,17 @@ export default async function Home({ searchParams }) {
         ))}
       </div>
 
+      {catalog.items.length === 0 && (
+        <p>{q ? `Nothing matches "${q}".` : "No products in this category."}</p>
+      )}
+
       {catalog.totalPages > 1 && (
         <nav style={{ display: "flex", gap: 12, marginTop: 20, alignItems: "center" }}>
-          {catalog.page > 1 && <Link href={query(catalog.page - 1)}>◀ Previous</Link>}
+          {catalog.page > 1 && <Link href={link({ page: catalog.page - 1 })}>◀ Previous</Link>}
           <span>
             Page {catalog.page} of {catalog.totalPages}
           </span>
-          {catalog.page < catalog.totalPages && <Link href={query(catalog.page + 1)}>Next ▶</Link>}
+          {catalog.page < catalog.totalPages && <Link href={link({ page: catalog.page + 1 })}>Next ▶</Link>}
         </nav>
       )}
     </main>

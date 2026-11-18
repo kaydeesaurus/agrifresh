@@ -1,6 +1,6 @@
 # AgriFresh — Requirements Baseline
 
-Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding, and Q36 (2026-11-18) restored F6 as P1/P2 plus S10/S11. Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
+Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding, and Q36 restored F6 (P1/P2, S10/S11) while Q37 added the catalog search. Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
 
 **Source codes:** `P:nn` = line in `_extracted/proposal.md` · `O:nn` = line in `_extracted/outline.md` · `Qn` = Lead ruling, plan §10.
 
@@ -269,7 +269,7 @@ The physical model — 14 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, 
 
 ## 7. Out of scope
 
-**Absent from the documents** (no source mentions them): online payment gateway, SMS/email notifications, courier tracking or maps, mobile app, reviews/ratings, promos or vouchers, multi-currency, tax computation, product search, wishlists, farmer onboarding/verification, returns workflow.
+**Absent from the documents** (no source mentions them): online payment gateway, SMS/email notifications, courier tracking or maps, mobile app, reviews/ratings, promos or vouchers, multi-currency, tax computation, wishlists, farmer onboarding/verification, returns workflow.
 
 **Excluded by decision** (state as decisions, not gaps): single-farm model (superseded by CN-08), delivery-fee logic beyond the per-slot fee, slot capacity enforcement, route planning, dashboards/charts beyond tabular totals, public deployment/CI, abandoned-cart cleanup, password reset, farm approval workflow.
 

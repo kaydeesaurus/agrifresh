@@ -1,6 +1,6 @@
 # AgriFresh — HTTP API Specification
 
-**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17); after the freeze, Q36 restored F6 and P1/P2 (with S10/S11) were built (2026-11-18). F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17); after the freeze, Q36 restored F6 and P1/P2 (with S10/S11), and Q37 added the catalog search to C1/S1 (2026-11-18). F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
 
 **Binding constraints that this contract must satisfy**
 
@@ -20,11 +20,11 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 
 ## 1. Scope of the contract
 
-**In:** registration, login/logout, catalog read, cart, slot availability, slot publishing (F2), checkout, order/leg read, leg transitions, product management (P1, P2), reports.
+**In:** registration, login/logout, catalog read and search, cart, slot availability, slot publishing (F2), checkout, order/leg read, leg transitions, product management (P1, P2), reports.
 
 **Specified but not built (Q35):** the farm list (F1), slot edit (F3) and the farm kill switch (F4). Their screens are out of v1, so the routes do not exist; the sections stay as the design record and return 404 today.
 
-**Out — no endpoint exists for:** payment collection or refund (payment state is a consequence of a leg transition, BR-24), notifications, image upload, search, wishlists, reviews, capacity reservation, password reset (`REQUIREMENTS.md` §7).
+**Out — no endpoint exists for:** payment collection or refund (payment state is a consequence of a leg transition, BR-24), notifications, image upload, wishlists, reviews, capacity reservation, password reset (`REQUIREMENTS.md` §7).
 
 ---
 
@@ -41,7 +41,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | IDs | Opaque integers; a foreign id is a 404, never a 403 with data | Approved (FR-62) |
 | Errors | `{ "error": { "code": "...", "message": "...", "fields": {...} } }` | Proposed |
 | Validation | Validate at the handler; field errors keyed by field name | Approved intent (FR-74, NFR-13) |
-| Pagination / search | Catalog is server-paginated at 24 per page (`?page=`, D-7). No search; the only filter is category (and farm, for scoping). Other lists load in full at seed volume | Approved policy (D-7), response shape Proposed |
+| Pagination / search | Catalog is server-paginated at 24 per page (`?page=`, D-7). The `q` filter (Q37) matches product name or farm name, case-insensitive, at most 100 characters; `%` and `_` are literal. Filters combine (`q` + `categoryId`). Other lists load in full at seed volume | Approved policy (D-7, Q37), response shape Proposed |
 | Idempotency | Checkout is not idempotent; a repeat submit fails with `EMPTY_CART` because the first call cleared the cart | Derived from FR-31 |
 
 ### Role shorthand
@@ -152,9 +152,11 @@ Role is always `customer`; a `role` field in the body is ignored (FR-08).
 
 ## 6. Catalog
 
-### C1 · `GET /api/products?categoryId=&farmId=&page=`
+### C1 · `GET /api/products?q=&categoryId=&farmId=&page=`
 
 `200` → `{ "items": [ ... ], "page": 1, "pageSize": 24, "total": 412, "totalPages": 18 }`, where each item is `{ id, name, description, unit, price, stockQty, imageUrl, available, isActive, category: { id, name }, farm: { id, name } }`. `page` defaults to 1; page size is fixed at 24 (D-7). `isActive` is always `true` here — the C1 filter only returns active products — but P1/P2 return the same item shape, retired included.
+
+- `q` (Q37) keeps products whose name **or** farm name contains it, case-insensitive; a blank `q` is ignored. It is parameterised, so a payload is text; `%` and `_` are escaped to literal characters; longer than 100 characters is cut.
 
 - Only `products.is_active = 1` on `farms.is_active = 1` (FR-13).
 - `available` is `stockQty > 0`; a zero-stock product is still listed and marked unavailable (FR-12).
