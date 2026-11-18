@@ -1,6 +1,6 @@
 # AgriFresh — HTTP API Specification
 
-**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17); after the freeze, Q36 restored F6 and P1/P2 (with S10/S11), and Q37 added the catalog search to C1/S1 (2026-11-18). F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
+**Status: Proposed, partly implemented.** M2 built A1–A5 and F2; M3 built C1, K1–K4, S1 and O1; M5 built L1–L3 and O2–O3 (2026-11-17); after the freeze, Q36 restored F6 and P1/P2 (with S10/S11), Q37 added the catalog search to C1/S1 and Q38 put F2 behind screen S12 (2026-11-18). F1/F3/F4 are specified only — Q35 dropped their screens, so no route exists. This document fixes the *contract shape* so the app and the evidence agree; endpoint names, paths and payload field names may change without affecting any requirement. Where a rule is binding, the source is cited.
 
 **Binding constraints that this contract must satisfy**
 
@@ -108,7 +108,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | P1 | POST | `/api/products` | farmer, admin | Create a product for a farm | FR-43 |
 | P2 | PATCH | `/api/products/{id}` | farmer, admin | Edit details, price, stock, `isActive` | FR-44, FR-45, FR-47 |
 | F1 | GET | `/api/farms` | farmer, admin | **Not built (Q35)** — farms the caller may act for | FR-04 |
-| F2 | POST | `/api/slots` | farmer, admin | Publish a slot window (`farmId` in the body) | FR-54 |
+| F2 | POST | `/api/slots` | farmer, admin | Publish a slot window (`farmId` in the body); the form is S12 (Q38) | FR-54 |
 | F3 | PATCH | `/api/slots/{id}` | farmer, admin | **Not built (Q35)** — edit fee, capacity, `isActive` | FR-54 |
 | F4 | PATCH | `/api/farms/{id}` | admin | **Not built (Q35)** — activate/deactivate a farm (kill switch) | FR-13, plan risk 7 |
 | R1 | GET | `/api/reports/sales` | farmer, admin | Sales totals for a date range | FR-65, FR-67 |

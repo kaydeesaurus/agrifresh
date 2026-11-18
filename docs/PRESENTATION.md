@@ -419,7 +419,7 @@ Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35-Q36.
 | What happens if stock runs out mid-checkout? | Guarded `UPDATE` + `ROW_COUNT()` → `409 INSUFFICIENT_STOCK`, whole transaction rolled back. | `09_routines.sql`, `tx:check` |
 | Is the price on an old order still right? | Yes — `unit_price_at_sale` and `seller_orders.fee` are snapshots. | `01_schema.sql`, Q18 |
 | Can you revoke a session? | Not the token itself (stateless, 7 days); deactivating the user stops every request because each one re-reads the row. A denylist is the documented upgrade. | `lib/session.js` |
-| What is not built? | S15 audit screen; the S12 slot and S14 farm screens; queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35-Q36 |
+| What is not built? | S15 audit screen; the S14 farm screen; editing or deactivating a slot (S12 is create-only); queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35–Q38 |
 
 ## Asset checklist
 

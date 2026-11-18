@@ -43,7 +43,7 @@ Screens and routes are owned by `docs/DESIGN.md` (Q30); this table mirrors it. T
 
 Two absences are deliberate (Q30): there is no product detail page (the description opens inside the catalog card) and no farmer or admin dashboard (both land on `/staff/legs`).
 
-No screen exists for payment collection, search, reviews or settings — those are out of scope (`REQUIREMENTS.md` §7).
+No screen exists for payment collection, reviews or settings — those are out of scope (`REQUIREMENTS.md` §7).
 
 ---
 

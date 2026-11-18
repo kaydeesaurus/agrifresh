@@ -161,7 +161,7 @@ The views: `v_leg_summary` (one row per leg; total = items + fee), `v_order_summ
 
 Speed before M7 (page timings; the EXPLAIN baseline is captured in M7 below, by turning the indexes off): S13 is about 5.3 s for an admin and 3.7 s for a farmer with the seed loaded; the heaviest single cost is the `v_leg_summary` aggregation at about 1.4 s, then `v_order_summary` 1.8 s and `v_product_popularity` 2.3 s. The best-seller query was rewritten from a per-candidate correlated `GROUP BY` (7.8 s) to two derived aggregates (0.9 s) because that was an algorithmic cost, not an index one; the rest belongs in M7's before/after table.
 
-Not built: S12 and S14 are out of v1 (Q35); S10/S11 were restored after the freeze (Q36, below). S15 remains the one declared gap, and R2 shows the newest 100 legs because the range report has no paging.
+Not built: S14 is out of v1 (Q35); S10/S11 were restored after the freeze (Q36, below) and S12 ships create-only (Q38, below). S15 remains the one declared gap, and R2 shows the newest 100 legs because the range report has no paging.
 
 **M7 — Indexing + before/after measurement** (~1 day) — rubric Indexing 10%
 Candidate indexes: `seller_orders(farm_id, status, created_at)`, `orders(customer_id, created_at)`, `order_items(product_id)`, `order_status_history(seller_order_id, changed_at)`, `audit_log(created_at)`, `farm_members(user_id)`, `pickup_slots(farm_id, is_active, slot_date)`, `products(is_active, farm_id)`, `products(category_id)` (Q28, structural). No separate `seller_orders(order_id)` index — `UQ(order_id, farm_id)` already serves that prefix.
@@ -208,6 +208,11 @@ Restores the feature Q35 had left out: a farmer (or an admin) creates, edits and
 
 **Status: implemented 2026-11-18 — PASSED.** `npm run products:check` passes 27/27 against the dev server: create, edit and retire through the routes; another farm's id and a non-member get 404; 401/403 by role; five validation refusals with the field map; the empty patch; the absent `DELETE` (405); retirement disappearing from C1 and from a new cart add, while a line added before the retirement is refused at checkout as `PRODUCT_UNAVAILABLE` (409); and FR-47's snapshot — a later price edit leaves `order_items.unit_price_at_sale` and `line_total` unchanged. Probe products are hard-deleted (a probe, not the app) and the touched seed price restored, so row counts return to the run's baseline. `checkout:check` 33/33, `legs:check` 39/39, `reports:check` 37/37, `grant:check` 9/9 and `build` still pass. Not covered: browser acceptance by a human (headless browsers produce no output here); `db:setup` remains the reset before capture.
 
+**Post-freeze — window publishing (F2, S12)** (2026-11-18, Lead order; Q38)
+S12 is narrowed in rather than restored whole: `/staff/slots` lists a staff user's upcoming active windows and publishes a new one through the F2 route M5 already shipped. `lib/slots.js` holds the one scoped query (a farmer's own farms, every farm for an admin); `app/slot-form.jsx` sends the F2 body and shows the route's own field messages. No schema, grant or procedure change. Create-only: editing, deactivating and deleting a window need F3, which Q35 dropped and nothing has reopened, so the seed still supplies everything the app cannot change.
+
+**Status: implemented 2026-11-18 — PASSED.** `npm run auth:check` passes 16/16 and now also asserts the screen: farmer01's page renders with both of their farm names, and a customer asking for `/staff/slots` gets `307 /orders`. Checked by hand against the running app: farmer01's list holds 252 upcoming windows across farms 1 and 2 and no other farm's name. Not covered: the F2 success path is still not exercised by a probe — `auth:check` only proves the refusals (403, 400, 404) — and browser acceptance by a human is unverified here.
+
 ## 7. Verification map
 
 | Rubric | Evidence to produce |
@@ -238,7 +243,7 @@ Restores the feature Q35 had left out: a farmer (or an admin) creates, edits and
 2. Workstream ownership (proposed split in §10 Q19) — pending team confirmation, no design impact.
 3. Application-flow open question **OQ-4** (`users.phone` nullability) — details in `APP-FLOWS.md` §14. Does not block M1. OQ-1 is resolved by Q32 and OQ-3 by Q33.
 
-## 10. Lead decisions (Q1-Q37)
+## 10. Lead decisions (Q1-Q38)
 
 | Q | Decision |
 |---|---|
@@ -279,7 +284,8 @@ Restores the feature Q35 had left out: a farmer (or an admin) creates, edits and
 | Q34 | Views and functions live in `db/11_views.sql`, after `07_grants.sql`, because `CREATE ... DEFINER='agrifresh_admin'` fails with `ERROR 1449` unless the definer already exists. The file also holds the `agrifresh_ro` `SELECT` grants (MySQL refuses a grant naming an object that does not exist) and its `EXECUTE` grants on the two functions. `scripts/db-setup.mjs` runs `01..11`; `99_benchmarks.sql` stays outside setup |
 | Q35 | S10–S12 and S14 are out of v1: no milestone owned them, and Q30 already ruled out staff CRUD screens. M6 ships S13 only. S15 stays the one declared gap until a milestone claims it |
 | Q36 | Q35 is narrowed after the freeze: F6 is back in v1 as P1/P2 plus S10/S11 (Lead order, 2026-11-18). S12 (slots) and S14 (farms) stay out. No schema, grant or procedure change; the catalog, the cart and checkout behave as before except that a retired product is now reachable through the app, which the M1 `PRODUCT_UNAVAILABLE` guard already covered |
-| Q37 | Catalog search is back in v1 (Lead order, 2026-11-18): one `q` box on S1 matching product name **or** farm name through C1. A filter over the existing query, not a new endpoint or screen; parameterised, wildcards escaped, capped at 100 characters. No schema or index change — `LIKE '%term%'` scans 400 products in 1-3 ms, and FULLTEXT is the named upgrade at scale. Farmer person names stay unsearchable; only farm names are matched |
+| Q37 | Catalog search is back in v1 (Lead order, 2026-11-18): one `q` box on S1 matching product name **or** farm name through C1. A filter over the existing query, not a new endpoint or screen; parameterised, wildcards escaped, capped at 100 characters. No schema or index change - `LIKE '%term%'` scans 400 products in 1-3 ms, and FULLTEXT is the named upgrade at scale. Farmer person names stay unsearchable; only farm names are matched |
+| Q38 | S12 is narrowed in, not restored whole (Lead order, 2026-11-18): `/staff/slots` publishes a window and lists the upcoming ones, over the existing F2 route. Create-only - editing, deactivating and deleting a window need F3, which stays out (Q35), so the seed still supplies what the app cannot change. No schema, grant or procedure change; the page reuses the membership scope and the route's field validation. S14 (farms) stays out |
 
 ## 11. Deviations from the proposal
 

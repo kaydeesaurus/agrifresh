@@ -50,7 +50,7 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 
 ## 4. Screens
 
-15 screens plus 4 system states. Twelve screens ship in v1 (S1–S11 and S13), plus the four system states; S12 and S14 are out of v1 (Q35) and S15 is the one declared gap. Journeys are in `APP-FLOWS.md` — the demo order (AF-9) and the nav order below match each other.
+Fifteen screens plus 4 system states. Thirteen screens ship in v1 (S1–S12 and S13), plus the four system states; S12 is create-only (Q38), S14 is out of v1 (Q35) and S15 is the one declared gap. Journeys are in `APP-FLOWS.md` — the demo order (AF-9) and the nav order below match each other.
 
 | ID | Route | Shell | Purpose | FR |
 |---|---|---|---|---|
@@ -65,7 +65,7 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 | S9 | `/staff/legs/[id]` | Staff | Leg detail: customer, items, fulfilment, slot, fee, payment, timeline, one legal action | FR-34…40, 53, 57 |
 | S10 | `/staff/products` | Staff | Product list: farm column (admin), active/retired/all filter, link to the form | FR-43, 44, 45, 46 |
 | S11 | `/staff/products/[id]` (`new` creates) | Staff | Product form including the retire toggle | FR-43…47 |
-| S12 | `/staff/slots` | Staff | **Out of v1 (Q35)** — slot list and create, per farm | FR-49, 51, 52, 54 |
+| S12 | `/staff/slots` | Staff | **Create-only (Q38)** — publish a pickup or delivery window and read the upcoming ones, per farm; no edit, deactivate or delete (F3 stays out) | FR-49, 51, 52, 54 |
 | S13 | `/staff/reports` | Staff | One date range feeding: sales totals and per-farm rows, sales by day, popular products, the orders table, low stock, and (admin only) the three subquery panels | FR-64…68, 27, 71 |
 | S14 | `/staff/farms` | Admin | **Out of v1 (Q35)** — farm list, activate/deactivate (kill switch, plan risk 7) | Q1 |
 | S15 | `/staff/audit` | Admin | **Not built — declared gap** — `order_status_history` + `audit_log` browser | FR-37, 72 |
@@ -74,7 +74,7 @@ Gap **G-11** — the sources never characterise target users — remains open. T
 | — | error boundary | All | "Something went wrong. Try again." No stack trace | FR-74 |
 | — | loading skeleton | All | Per-route skeleton shells | NFR-11 |
 
-**Deliberately absent:** product detail page (D-1…D-8 bundle, T-1), password reset, notifications, charts, ratings, wishlists, dashboards. S12 and S14 are designed but out of v1 (Q35): no milestone owned them, and slots and farms come from the seed. S15 sits outside the ten required functionalities — it exists as a demonstration surface for FR-72 and must be introduced as such; it is the one declared gap.
+**Deliberately absent:** product detail page (D-1…D-8 bundle, T-1), password reset, notifications, charts, ratings, wishlists, dashboards. S14 is designed but out of v1 (Q35). S12 ships create-only (Q38): a window can be published but never edited, deactivated or deleted from the app, and the list is read-only. S15 sits outside the ten required functionalities — it exists as a demonstration surface for FR-72 and must be introduced as such; it is the one declared gap.
 
 ---
 
@@ -370,7 +370,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | F4 checkout (FR-23…32) | S5, S7 | Covered; per-farm fee lines make FR-24 visible |
 | F5 legs (FR-33…42) | S8, S9, S7 | Covered; terminal statuses render no action |
 | F6 products (FR-43…47) | S10, S11 | Built after the freeze (Q36): list, form, retire toggle, P1/P2 |
-| F7 scheduling (FR-48…54) | S5, S12 | Selection covered on S5 (per-farm grouped picker); creation is S12, out of v1 (Q35), so slots come from the seed |
+| F7 scheduling (FR-48…54) | S5, S12 | Selection covered on S5 (per-farm grouped picker); creation on S12 (`/staff/slots`, Q38), create-only — a seeded window can be published over but not edited, so the seed still supplies the history |
 | F8 payment (FR-55…58) | S5, S7, S9, S13 | Read-only by design; no method control |
 | F9 history (FR-59…63) | S6, S7 | Covered; no order-level status |
 | F10 reports (FR-64…68) | S13 | Covered; basis label mandatory |

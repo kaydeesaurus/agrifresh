@@ -78,7 +78,25 @@ const foreign = await post(
 );
 check("another farm's id is 404", foreign.status === 404, `farm ${otherFarm} -> HTTP ${foreign.status}`);
 
-// 8. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
+// 8. S12 (Q38) sits behind the same gate: a customer is sent to their orders, and a farmer's page
+// names only the farms that farmer belongs to.
+const page = (path, cookie) => fetch(`${BASE}${path}`, { headers: { cookie }, redirect: "manual" });
+const farmerPage = await page("/staff/slots", farmerCookie);
+const farmerHtml = await farmerPage.text();
+const farmerFarms = (farmerSession.farms ?? []).map((f) => f.name);
+check(
+  "S12 renders for the farmer with their own farms",
+  farmerPage.status === 200 && farmerFarms.length > 0 && farmerFarms.every((name) => farmerHtml.includes(name)),
+  `HTTP ${farmerPage.status}, farms ${farmerFarms.join(", ")}`,
+);
+const customerPage = await page("/staff/slots", customerCookie);
+check(
+  "S12 sends a customer to their orders",
+  customerPage.status === 307 && customerPage.headers.get("location") === "/orders",
+  `${customerPage.status} ${customerPage.headers.get("location")}`,
+);
+
+// 9. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
 // logout stays valid until it expires -- that is the documented trade-off, not a bug.
 const out = await post("/api/auth/logout", {}, customerCookie);
 check("logout is 204", out.status === 204);
