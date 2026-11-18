@@ -175,6 +175,9 @@ payload with spaces before it is ever sent, and the panel sees a validation bubb
 401. The quotes-only form is accepted by the field and rejected by the server — which is the point.
 (Checked on the running app: 401 `INVALID_CREDENTIALS`.)
 
+Type it once in the browser you will present from during rehearsal: the server half is verified, but
+whether the field accepts the quotes is the browser's email rule, which no probe here tests.
+
 ## Failure handling — what to show if something goes wrong
 
 | If this happens | Show instead | Line |
@@ -187,25 +190,10 @@ payload with spaces before it is ever sent, and the panel sees a validation bubb
 | a report is slow | let it run, name the row counts | "Aggregation, not access — measured in M7." |
 | the injected login unexpectedly succeeds | do not hide it — it would be a real finding; the probe `npm run auth:check` says otherwise | — |
 
-## Asset capture checklist
+## Screenshots
 
-Screenshots are for the slides (deck assets are listed in `PRESENTATION.md`); the demo itself needs
+The capture list, with the commands, is `PRESENTATION.md` §Asset checklist. The demo itself needs
 only the browser.
-
-- [ ] Catalog page 1 and page 2 (two Pechays, two farms).
-- [ ] Cart with two farm sections.
-- [ ] Checkout with both slot pickers and the fees block.
-- [ ] Confirmation with `ORD-…` and two legs, both pending.
-- [ ] Pending queue after `End` (or the leg page before Confirm).
-- [ ] Leg page after Confirm: timeline entry with the actor.
-- [ ] `audit_log` row for that transition.
-- [ ] Reports screen with the Advanced SQL panels (admin).
-- [ ] Login with `'OR'1'='1@mail.test` and the `401`.
-- [ ] `npm run indexes:check` output — both phases, and the plan column (`Index lookup on …`).
-- [ ] `npm run tx:check` output — the two-session race and the isolation contrast.
-- [ ] `SHOW GRANTS FOR 'agrifresh_app'@'localhost';`, then `REVOKE SELECT ON agrifresh.*` and the
-      app's `SELECT` failing with `ERROR 1142` (re-grant afterwards — verified 2026-11-18).
-- [ ] ERD rendered from `ERD.md` §1.
 
 ## Video shot list (one take, ~5 minutes)
 

@@ -171,7 +171,7 @@ each of the 7 refusals from the app's own connection, plus 2 allowed writes.
 ```
 email:    'OR'1'='1@mail.test
 password: x
-→ 401   {"code":"INVALID_CREDENTIALS"}
+→ 401   {"error":{"code":"INVALID_CREDENTIALS"}}
 ```
 
 Use that payload, not `' OR 1=1 --`: the email field is `<input type="email">`, so a payload with
@@ -271,7 +271,7 @@ END;
 
 Any `SIGNAL` above — empty cart, missing slot, wrong slot type, insufficient stock, or a trigger —
 leaves **no order, no leg, no item, no payment**, and stock and cart unchanged. `checkout:check`
-asserts that after each of its five refusals (M3), not just that the handler exists.
+asserts the five refusal codes and that the order count did not move across them (M3).
 
 **Slide V.3 — concurrency.** Two sessions check out the last unit at the same time: exactly one leg
 commits, the other gets `409 INSUFFICIENT_STOCK`. Product rows are locked before the decrement
@@ -340,13 +340,11 @@ then visible (quoted from `EXPLAIN ANALYZE` on this dataset, 2026-11-18):
 
 ```
 -> Table scan on o  (cost=2040 rows=20159) (actual time=0.67..33 rows=20000 loops=1)
--> Index lookup on o using idx_orders_customer_date (customer_id=12) (reverse)
-       (cost=1.4 rows=4) (actual time=0.0799..0.0838 rows=4 loops=1)
+-> Index lookup on o using idx_orders_customer_date (customer_id=12) (reverse) (cost=1.4 rows=4) (actual time=0.0799..0.0838 rows=4 loops=1)
 ```
 
 Times alone can move with the machine; a plan that changes from a scan of 20,000 rows to a lookup
-of 4 is the durable claim. Screenshot the output of `npm run indexes:check` (asset checklist in
-`DEMO.md`).
+of 4 is the durable claim. Screenshot the output of `npm run indexes:check` (§Asset checklist).
 
 Source: `ERD.md` §4, `PROJECT-PLAN.md` §6 M7.
 
@@ -403,7 +401,7 @@ inside the write; and index claims backed by a script that can be re-run in fron
 
 **Future improvements.** The audit screen (S15) is the declared gap — `audit_log` is written and
 indexed, and no screen reads it. Then: paging for the leg queue (oldest-first, capped at 100), a
-visible "showing 100 of N" on R2 and S6 so their caps are not silent, and per-product low-stock
+visible "N of M" on R2 (100) and S6 (50) so their caps are not silent, and per-product low-stock
 thresholds instead of the fixed 10.
 
 Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35.
@@ -424,17 +422,28 @@ Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35.
 
 ## Asset checklist
 
-| Asset | Owner | Where it goes |
-|---|---|---|
-| ERD PNG | Lead | slide II.1 (render `ERD.md` §1 at mermaid.live) |
-| `CREATE TABLE products` screenshot or text | Lead | slide II.3 (text above is exact) |
-| `SHOW GRANTS` for `agrifresh_app`, then the revoked read failing with `1142` | Lead | slides III.1–III.2 |
-| injection attempt screenshot (form + `401`) | Lead | slide III.4 |
-| `npm run indexes:check` output, both phases | Lead | slides VI.2–VI.4 |
-| two-session `tx:check` output | Lead | slides V.2–V.3 |
-| slides (built from this file) | Lead | deck |
-| demo video backup | Lead | slide VII (run sheet in `DEMO.md`) |
-| `FEEDBACK-LOG.md` rows | Lead | slide VIII |
+One list for the whole deck. The commands are in the sections above; the demo `DEMO.md` needs only
+the browser.
+
+| Asset | Where it goes |
+|---|---|
+| ERD PNG (render `ERD.md` §1 at mermaid.live) | slide II.1 |
+| `CREATE TABLE products` screenshot or text (text above is exact) | slide II.3 |
+| `SHOW GRANTS` for `agrifresh_app`, then the revoked read failing with `1142` | slides III.1–III.2 |
+| injection attempt screenshot (form + `401`) | slide III.4 |
+| `audit_log` row for the confirmed leg | slides III.5, VII |
+| catalog page 1 and page 2 (the two Pechays) | slide VII |
+| cart with two farm sections | slide VII |
+| checkout with both slot pickers and the fees block | slide VII |
+| confirmation `ORD-…` with two legs, both pending | slide VII |
+| pending queue with the new legs at the bottom | slide VII |
+| leg page after Confirm: timeline entry with the actor | slide VII |
+| reports screen with the Advanced SQL panels (admin) | slides IV, VII |
+| `npm run indexes:check` output, both phases and the plan column | slides VI.2–VI.4 |
+| two-session `tx:check` output | slides V.2–V.3 |
+| slides built from this file | deck |
+| demo video backup (run sheet in `DEMO.md`) | slide VII |
+| `FEEDBACK-LOG.md` rows | slide VIII |
 
 Recording the demo is not optional under defense conditions: a live two-session race or a live
 `REVOKE` can fail in front of the panel for reasons that have nothing to do with the system.
