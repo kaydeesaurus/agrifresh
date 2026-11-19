@@ -13,7 +13,7 @@ narrates ("this order is two rows in `seller_orders`" while the other clicks).
 |---|---|
 | Database up and seeded | `npm run db:setup` (~25 s; 14 tables, 266,264 rows) |
 | Dev server up | `npm run dev` → <http://localhost:3000> |
-| Slots exist in the future | the seed covers today + 7 days; if today is past the seeded window, re-run `npm run db:setup` |
+| Pickup windows exist in the future (only needed for the pickup aside) | the seed covers today + 30 days; if today is past the seeded window, re-run `npm run db:setup` |
 | Customer cart is empty | reset below |
 | Browser profiles | one normal window (customer), one incognito window (farmer01), admin in whichever is free — three logins in one window costs about 20 s of the 5 minutes |
 | Zoom | 125–150% so the panel reads the statuses and fees |
@@ -55,8 +55,8 @@ not edit a file while recording — the dev server reloads the page mid-sentence
 | 0:15 | Sign in as the customer | "Prepared statement, bcrypt compare — the email is data." |
 | 0:40 | Add Pechay (farm 1), then page 2, add Pechay (farm 2) | "Same vegetable, two farms, two prices, two stocks." |
 | 1:00 | Cart | "Grouped by farm, because one farm becomes one leg." |
-| 1:15 | Checkout: Delivery, address, one slot per farm, fees, Place order | "One order, two legs — the procedure does that, not the page." |
-| 2:00 | Confirmation `ORD-…` | "Two legs, two schedules, two fees, both unpaid COD." |
+| 1:15 | Checkout: Delivery, address, Place order | "One order, two legs — the procedure does that, not the page. Delivery books no window, so no fee." |
+| 2:00 | Confirmation `ORD-…` | "Two legs, two addresses, both unpaid COD. Total is the items alone." |
 | 2:20 | Your orders → the new order | "The order is one row; the work is two rows." |
 | 2:30 | Farmer window: Legs → pending, jump to bottom | "Only farms 1 and 2 — the queue is scoped by membership, in SQL." |
 | 3:00 | Open the new leg, Confirm | "One legal edge; the trigger writes history and audit for me." |
@@ -97,12 +97,16 @@ here, then click **Proceed to checkout**.
 
 1. **Delivery** (radio). The address box appears.
 2. Type any address, e.g. `123 Demo St, Abucay`.
-3. Two farm sections appear, each with **Collection schedule**. Pick the first slot in each — note
-   out loud that each farm offers its own dates and its own fee (₱30.00 delivery, ₱0.00 pickup).
-4. **Place order**. The totals block shows Items + Fees = Total and "Payment: Cash on Delivery".
+3. Two farm sections appear, each listing its items and "Delivered by this farm to your address. No
+   delivery fee." Say why: a delivery order books no window, so there is no schedule to pick and no
+   fee to pay (Q39).
+4. **Place order**. The totals block shows Items + Fees = Total, with Fees at ₱0.00, and "Payment:
+   Cash on Delivery".
 
 While it submits, narrate the procedure: cart locked `FOR UPDATE`, one leg per farm, guarded stock
-`UPDATE … WHERE stock_qty >= qty`, price snapshot, payment row, one `COMMIT`.
+`UPDATE … WHERE stock_qty >= qty`, price snapshot, payment row, delivery leg with `slot_id NULL` and
+fee 0.00, one `COMMIT`. If a grader asks about windows, say pickup is the type that has them, and
+switch the radio to **Farm pickup** to show the per-farm window picker and its fee.
 
 ### 6. Confirmation (2:00)
 
@@ -111,8 +115,8 @@ each leg with its farm, status, fee and total. Say the reference out loud — it
 zero-padded order id, and it is the only handle the customer gets ("nothing is sent by email or SMS").
 
 Then, at 2:20, **Catalog → Your orders** and open the newest order (`/orders/<id>`): two cards, each
-with its own slot, fee, leg total, "Unpaid — cash on delivery", and a timeline that starts at
-"Placed" (no history row until the first transition, Q31). Keep this tab; you return to it in
+with "Delivery to your address", its fee (₱0.00), leg total, "Unpaid — cash on delivery", and a
+timeline that starts at "Placed" (no history row until the first transition, Q31). Keep this tab; you return to it in
 step 7.
 
 ### 7. Farmer confirms one leg (2:30)
@@ -188,9 +192,9 @@ whether the field accepts the quotes is the browser's email rule, which no probe
 | If this happens | Show instead | Line |
 |---|---|---|
 | dev server is down | run `npm run dev`, reload | "One process to start." |
-| catalog empty / slots missing | `npm run db:setup` (25 s) | "The seed is re-runnable." |
+| catalog empty / windows missing | `npm run db:setup` (25 s) | "The seed is re-runnable." |
 | cart has leftovers | the reset SQL above | — |
-| checkout says "No delivery slots for this farm right now" | reseed; the seed's window is relative to today | "Slots are data, not constants." |
+| pickup says "No pickup slots for this farm right now" | reseed; the seed's window is relative to today | "Windows are data, not constants." |
 | the new leg is not in the queue | SQL leg id, step 7 fallback | "Oldest-first, capped at 100 — a declared limit." |
 | a report is slow | let it run, name the row counts | "Aggregation, not access — measured in M7." |
 | the injected login unexpectedly succeeds | do not hide it — it would be a real finding; the probe `npm run auth:check` says otherwise | — |

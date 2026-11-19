@@ -1,6 +1,6 @@
 # AgriFresh — Requirements Baseline
 
-Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding, and Q36 restored F6 (P1/P2, S10/S11) while Q37 added the catalog search. Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
+Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding; Q36 restored F6 (P1/P2, S10/S11), Q37 added the catalog search, Q38 brought S12 back as create-only and Q39 dropped the delivery window (delivery goes to the address, pickup keeps its window and fee). Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
 
 **Source codes:** `P:nn` = line in `_extracted/proposal.md` · `O:nn` = line in `_extracted/outline.md` · `Qn` = Lead ruling, plan §10.
 
@@ -17,7 +17,7 @@ IDs are stable from this version forward. They do not match the earlier analyst 
 | OBJ-1 | Make browsing and ordering convenient for customers (P:21, P:27) | First-time customer goes catalog → order in ≤ 6 interactions | Documented intent, proposed metric |
 | OBJ-2 | Let farmers manage availability and orders (P:23, P:27) | Concurrent checkouts on the last unit: stock never negative, exactly one leg | Documented intent, proposed metric |
 | OBJ-3 | Track sales transactions (P:27) | Report total equals Σ line totals + fees, difference ₱0.00 | Documented intent, proposed metric |
-| OBJ-4 | Organise delivery or pickup (P:27, P:61) | 100% of demo legs carry a fulfillment type and a slot, or the order is refused | Documented intent, proposed metric |
+| OBJ-4 | Organise delivery or pickup (P:27, P:61) | 100% of demo legs carry a fulfillment type, and a pickup leg carries its window, or the order is refused | Documented intent, proposed metric |
 | OBJ-5 | Demonstrate database design, security, advanced SQL, transactions and optimisation (O:7, O:91–206) | Each of the six rubric criteria has a live artifact + captured evidence | Documented (O:91–206) |
 
 OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated business purpose. They are not the same thing.
@@ -125,12 +125,12 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | ID | Requirement | Source | Label | Acceptance |
 |---|---|---|---|---|
 | FR-48 | A customer chooses delivery or farm pickup | P:61 | Documented | Choice stored on the order and shown to the farmer |
-| FR-49 | A customer selects from the slots of the farm they are buying from | P:61, Q4 | Documented + Decision | Only that farm's active future slots are listed |
+| FR-49 | A pickup order selects from the pickup windows of the farm being bought from; a delivery order books no window (Q39) | P:61, Q4, Q39 | Documented + Decision | Only that farm's active future windows are listed; a delivery order carries none |
 | FR-50 | Delivery requires an address; pickup does not | P:61 | Derived | Delivery without address refused; pickup without succeeds |
-| FR-51 | Only active, future slots are offered | P:61 | Derived | Past or inactive slot cannot be selected |
-| FR-52 | The slot's fee is charged and snapshotted onto the leg | Q5 | Decision | Fee edit later does not change a placed leg |
-| FR-53 | Fulfillment type, slot and address are visible to the farmer | P:61 | Derived | Leg detail shows all three |
-| FR-54 | A farmer maintains slots for their own farms; admin for any farm | Q4 | Derived | Farmer-created slot appears only for that farm |
+| FR-51 | Only active, future pickup windows are offered | P:61 | Derived | Past or inactive window cannot be selected |
+| FR-52 | The pickup window's fee is charged and snapshotted onto the leg; a delivery leg's fee is 0.00 (Q39) | Q5, Q39 | Decision | Fee edit later does not change a placed leg |
+| FR-53 | Fulfillment type, address and (for pickup) the window are visible to the farmer | P:61, Q39 | Derived | Leg detail shows type + address, and the window when there is one |
+| FR-54 | A farmer maintains pickup windows for their own farms; admin for any farm | Q4, Q39 | Derived | Farmer-created window appears only for that farm |
 
 ### F8 — Payment
 
@@ -228,7 +228,7 @@ Do not present NFR-10..16 as requirements; defend NFR-01..09.
 | BR-13 | Rejected or cancelled legs return their quantities to stock | Q9, Q11 | Derived |
 | BR-14 | Stock is not reserved by cart contents | Q6 | Decision |
 | BR-15 | The price charged is the price at placement, stored on the line | P:57, P:69 | Derived |
-| BR-16 | The slot fee charged is the fee at placement, stored on the leg | Q5 | Decision |
+| BR-16 | The pickup fee charged is the fee at placement, stored on the leg; a delivery leg stores 0.00 (Q39) | Q5, Q39 | Decision |
 | BR-17 | Lead totals are derived: leg total = Σ line_total + fee; order total = Σ leg totals. Nothing is stored twice | Q2, design | Decision |
 | BR-18 | Products are retired, never deleted once ordered | Q10 | Decision |
 | BR-19 | `price >= 0`, `stock_qty >= 0`, `qty > 0`, `capacity > 0`, `end_time > start_time` are DB constraints | design | Derived |
@@ -238,7 +238,7 @@ Do not present NFR-10..16 as requirements; defend NFR-01..09.
 | BR-23 | A farmer's account is linked to a farm only through `farm_members` | Q1 | Decision |
 | BR-24 | Payment becomes `paid` only when the leg is `delivered` (COD collected). A cancelled or rejected leg was never paid and stays `unpaid`; there is no refund state | P:65, Q24, Q33 | Decision |
 | BR-25 | A cancelled or rejected leg records its payment state; nothing is silently dropped | P:65 | Proposed |
-| BR-26 | Revenue totals include slot fees; product popularity is measured on quantities, not fees | P:73 | Decision |
+| BR-26 | Revenue totals include pickup fees; delivery legs carry none; product popularity is measured on quantities, not fees | P:73, Q39 | Decision |
 | BR-27 | Report revenue counts legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; the basis is labelled on screen | P:73, Q23 | Decision |
 
 ---

@@ -6,8 +6,9 @@ import { currentUser } from "@/lib/auth";
 import { getOrder } from "@/lib/legs";
 import { money, toCents } from "@/lib/money";
 
-// S7. One card per leg: as-ordered prices, its own slot and fee, its own timeline. Cancel is only
-// offered while the leg is pending (BR-20); every other leg explains why it cannot be.
+// S7. One card per leg: as-ordered prices, its own fee (and its pickup window when it has one), its
+// own timeline. Cancel is only offered while the leg is pending (BR-20); every other leg explains
+// why it cannot be.
 export default async function OrderPage({ params }) {
   const user = await currentUser();
   if (!user) redirect("/login");
@@ -50,8 +51,10 @@ export default async function OrderPage({ params }) {
 
             <p style={{ margin: 0 }}>
               {leg.items.reduce((n, item) => n + item.qty, 0)} item(s) ·{" "}
-              {leg.slot.type === "delivery" ? "Delivery" : "Pickup"} · {leg.slot.date}{" "}
-              {leg.slot.start.slice(0, 5)}–{leg.slot.end.slice(0, 5)} · Fee {money(toCents(leg.fee))}
+              {leg.slot
+                ? `Pickup · ${leg.slot.date} ${leg.slot.start.slice(0, 5)}–${leg.slot.end.slice(0, 5)}`
+                : "Delivery to your address"}{" "}
+              · Fee {money(toCents(leg.fee))}
             </p>
 
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 2 }}>

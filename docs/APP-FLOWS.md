@@ -1,6 +1,6 @@
 # AgriFresh — Application Flows
 
-**Status: implemented through M5.** Customer path (catalog, cart, checkout, slots, own orders) and staff leg management (queue, detail, transitions, cancel) are built; reports (M6) are not. Flows are derived from `REQUIREMENTS.md` (FR/BR ids) and the rulings in `PROJECT-PLAN.md` §10; screen-level layout is **Proposed** and carries no requirement.
+**Status: implemented through M7.** Customer path (catalog with search, cart, checkout, pickup windows, own orders), staff leg management (queue, detail, transitions, cancel), product management and pickup-window publishing are built (Q36-Q39); the S15 audit browser and farm management stay out (Q35). Flows are derived from `REQUIREMENTS.md` (FR/BR ids) and the rulings in `PROJECT-PLAN.md` §10; screen-level layout is **Proposed** and carries no requirement.
 
 Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · [`ERD.md`](ERD.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`API-SPEC.md`](API-SPEC.md) · [`DESIGN.md`](DESIGN.md) · [`CONVENTIONS.md`](CONVENTIONS.md)
 
@@ -12,7 +12,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 |---|---|---|---|
 | AF-1 | Visitor → customer | Register, log in, land on the catalog | FR-01, FR-02, FR-05, FR-07, FR-08 |
 | AF-2 | Customer | Browse, filter, add to cart, adjust, review | FR-11–FR-22 |
-| AF-3 | Customer | Checkout: fulfillment, slot, address, transaction | FR-23–FR-32 |
+| AF-3 | Customer | Checkout: fulfillment, address, pickup window, transaction | FR-23-FR-32 |
 | AF-4 | Customer | Track an order, see per-leg status, cancel a pending leg | FR-59–FR-63, FR-41 |
 | AF-5 | Farmer | Register a farm, publish slots, add and retire products | FR-09, FR-43–FR-54 |
 | AF-6 | Farmer / admin | Incoming leg queue, confirm, advance, reject | FR-33–FR-42 |
@@ -31,12 +31,12 @@ Screens and routes are owned by `docs/DESIGN.md` (Q30); this table mirrors it. T
 | Catalog | public | Product grid with farm name, price, unit, stock badge, category filter, description disclosure | `/` |
 | Login / Register | public | Customer or farmer registration; `admin` is never offered | `/login`, `/register` |
 | Cart | customer | Lines, quantities, totals, "proceed to checkout" | `/cart` |
-| Checkout | customer | Fulfillment choice, per-farm slot, address for delivery, order total | `/checkout` |
+| Checkout | customer | Fulfillment choice, per-farm pickup window (pickup only), address for delivery, order total | `/checkout` |
 | Order detail / confirmation | customer | Order reference, totals, per-leg pipeline, cancel while pending | `/orders/[id]` |
 | Order history | customer | Orders newest first, per-leg status | `/orders` |
 | Leg queue / detail | farmer, admin | Filter by status, transition buttons, timeline | `/staff/legs`, `/staff/legs/[id]` |
 | Products | farmer, admin | Create, edit, retire, adjust stock | `/staff/products`, `/staff/products/[id]` |
-| Slots | farmer, admin | Slot windows per farm with fee | `/staff/slots` |
+| Slots | farmer, admin | Pickup windows per farm with fee (create-only, Q38/Q39) | `/staff/slots` |
 | Reports | farmer, admin | Sales, orders, popular products, date range, advanced-SQL panels | `/staff/reports` |
 | Farms | admin | Activate/deactivate a farm | `/staff/farms` |
 | Audit | admin | Status history and audit log (demonstration surface, D-4) | `/staff/audit` |
@@ -101,22 +101,22 @@ sequenceDiagram
     participant UI as Checkout screen
     participant API as POST /api/orders
     participant DB as MySQL
-    C->>UI: choose fulfillment (delivery/pickup), slot per farm, address
-    UI->>API: fulfillment, address, [{farmId, slotId}]
+    C->>UI: choose fulfillment (delivery/pickup), pickup window per farm, address
+    UI->>API: fulfillment, address, [{farmId, slotId}] (pickup only)
     API->>API: validate fields, resolve session
     API->>DB: CALL sp_place_order(customer, fulfillment, address, slots, OUT order_id)
     activate DB
     Note over DB: START TRANSACTION
     DB->>DB: read cart FOR UPDATE, prices from products
     DB->>DB: group lines by farm → one leg per farm
-    DB->>DB: validate stock, slot ownership/type/date, address
+    DB->>DB: validate stock, address; for pickup the window ownership/type/date
     alt validation fails
         DB-->>API: SIGNAL (reason)
         Note over DB: ROLLBACK — no rows, stock unchanged
         API-->>UI: 409 with code and field
     else valid
         DB->>DB: insert order, legs, items, payments; decrement stock;
-        DB->>DB: snapshot slot fee; clear cart
+        DB->>DB: pickup leg snapshots the window fee, delivery leg stores 0.00; clear cart
         Note over DB: COMMIT
         DB-->>API: order_id
         API-->>UI: 201 order + legs + totals
@@ -129,8 +129,8 @@ sequenceDiagram
 |---|---|
 | The cart and prices are read inside the procedure; the client supplies ids only | Q20 |
 | One order, one leg per farm, one payment per leg | Q2, Q2b, FR-28 |
-| Order total = Σ(qty × price) + slot fees | FR-24, Q5 |
-| Slot must belong to that leg's farm, match the fulfillment type, be active and future | FR-49, FR-51, Q22 |
+| Order total = Σ(qty × price) + pickup-window fees; a delivery leg's fee is 0.00 | FR-24, Q5, Q39 |
+| A pickup window must belong to that leg's farm, match the fulfillment type, be active and future; delivery books none | FR-49, FR-51, Q22, Q39 |
 | Delivery requires an address; pickup does not | FR-50, BR-10 |
 | Any failure rolls back everything: no order, no leg, no stock change, cart intact | FR-26, FR-27, FR-31, NFR-04 |
 | Success clears the cart and shows a reference | FR-31, FR-32 |
@@ -156,11 +156,11 @@ Concurrency branch (demonstrated in M4, not a UI feature): two customers check o
 
 1. Farmer registers; user + farm + membership are created in one transaction (FR-09, BR-23).
 2. Farmer sees only their own farms (FR-04). Direct access to another farm's product, slot or leg by id is a 404 (FR-46).
-3. **Slots first, stock second.** A leg cannot be placed without a slot (`slot_id NOT NULL`, Q22), so a farm with no active future slot cannot sell at all. The seed rolls every farm's slots 30 days forward; a real farmer must publish slots before their first sale.
+3. **Pickup windows first, stock second.** A pickup leg cannot be placed without a window (`slot_id` set for pickup, Q22), so a farm with no active future pickup window cannot sell pickup; delivery needs none (Q39). The seed rolls every farm's pickup windows 30 days forward; a real farmer must publish windows before their first pickup sale.
 4. Product create: name, category, unit, price, stock, image URL (FR-43). Appears in the catalog immediately.
 5. Product edit: details, price, stock (FR-44). Placed legs keep the price recorded at sale (FR-47, BR-15).
 6. Retire: `is_active = false`; gone from the catalog, unorderable, still shown on historical orders (FR-45, Q10, BR-18). Nothing is deleted.
-7. Slot create/edit: type, date, window, capacity, fee. Duplicate windows are refused (Q27). Capacity is informational (out of scope). Fee edits never change placed legs (Q5, BR-16).
+7. Pickup window create: date, window, capacity, fee — the type is fixed at pickup (Q38, Q39). Duplicate windows are refused (Q27). Capacity is informational (out of scope). Fee edits never change placed legs (Q5, BR-16); editing is not built (F3 out, Q35).
 
 ---
 
@@ -200,7 +200,7 @@ Guards:
 ### 8.2 Farmer flow
 
 1. Queue lists legs for the farmer's farms only, filterable by status; admin sees all (FR-33, FR-39).
-2. Detail shows items, as-ordered prices, fulfillment type, slot, address (delivery), fee, payment status and the history timeline (FR-53, FR-57, FR-37).
+2. Detail shows items, as-ordered prices, fulfillment type with the delivery address or the pickup window, fee, payment status and the history timeline (FR-53, FR-57, FR-37).
 3. Farmer confirms or rejects a pending or confirmed leg (FR-34, Q32) or advances it step by step (FR-35). Illegal attempts surface `ILLEGAL_TRANSITION` as a readable message (FR-36, FR-74).
 4. Payment becomes `paid` when the leg is marked `delivered` — cash collected on delivery (BR-24, Q24).
 5. Reports then reflect the leg (AF-8).
@@ -219,7 +219,7 @@ Guards:
 ## 10. AF-8 — Reports
 
 1. Choose a date range (FR-67); default is the seeded window.
-2. **Sales** — legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes slot fees; the basis is printed on screen (Q23, BR-26/27, FR-65).
+2. **Sales** - legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes pickup-window fees (delivery legs carry 0.00); the basis is printed on screen (Q23, BR-26/27, FR-65, Q39).
 3. **Orders** — customer, date, status, amount (FR-64). A mixed order appears per leg with the leg's amount.
 4. **Popular products** — ranked by quantity, not by fee revenue (FR-66, BR-26).
 5. Farmer reports cover their farms; admin reports cover all. Each farmer's total equals the admin total restricted to their farms; the seed gives one farm two members, so summing every farmer double-counts it (FR-68).
@@ -267,7 +267,7 @@ unpaid --(leg → delivered)--> paid
 |---|---|---|---|
 | Invalid form input | Message next to the field | Nothing written | FR-74, NFR-13 |
 | Checkout with insufficient stock | Which line, requested vs available | No order, no stock change, cart intact | FR-26, FR-31 |
-| Checkout with no active future slot for a farm | Slot-specific refusal | No order | Q22, FR-51 |
+| Checkout with no active future pickup window for a farm (pickup order) | Window-specific refusal | No order | Q22, Q39, FR-51 |
 | Illegal status change | "That change is not allowed" | Leg unchanged, history unchanged | FR-36, FR-74 |
 | Foreign id in a URL | Not found page | No data returned | FR-62 |
 | Expired or missing session | Login page, then return | No mutation | FR-05, FR-22 |

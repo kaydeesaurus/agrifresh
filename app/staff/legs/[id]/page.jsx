@@ -42,8 +42,9 @@ export default async function StaffLegPage({ params }) {
         </dd>
         <dt>Fulfilment</dt>
         <dd style={{ margin: 0 }}>
-          {leg.fulfillment === "delivery" ? "Delivery" : "Pickup"} · {leg.slot.date}{" "}
-          {leg.slot.start.slice(0, 5)}–{leg.slot.end.slice(0, 5)}
+          {leg.fulfillment === "delivery"
+            ? "Delivery to the customer's address"
+            : `Pickup · ${leg.slot.date} ${leg.slot.start.slice(0, 5)}–${leg.slot.end.slice(0, 5)}`}
         </dd>
         {leg.fulfillment === "delivery" && (
           <>
@@ -77,7 +78,7 @@ export default async function StaffLegPage({ params }) {
           ))}
           <tr style={{ borderTop: "1px solid #e3e9e0" }}>
             <td colSpan={3} align="right">
-              Slot fee
+              {leg.slot ? "Pickup fee" : "Delivery fee"}
             </td>
             <td align="right">{money(toCents(leg.fee))}</td>
           </tr>

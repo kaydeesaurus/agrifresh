@@ -98,7 +98,7 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 | K2 | POST | `/api/cart/items` | customer | Add a product or increase its quantity | FR-15, FR-21 |
 | K3 | PATCH | `/api/cart/items/{productId}` | customer | Change a line's quantity | FR-16 |
 | K4 | DELETE | `/api/cart/items/{productId}` | customer | Remove a line | FR-17 |
-| S1 | GET | `/api/slots` | customer | Bookable slots for a farm (`?farmId=`) | FR-49, FR-51 |
+| S1 | GET | `/api/slots` | customer | Pickup windows for a farm (`?farmId=`); delivery rows are history only (Q39) | FR-49, FR-51 |
 | O1 | POST | `/api/orders` | customer | Checkout the cart | FR-23–FR-32 |
 | O2 | GET | `/api/orders` | customer, admin | Order history (own / all), newest first | FR-59, FR-62 |
 | O3 | GET | `/api/orders/{id}` | customer, admin | Order detail with per-leg status | FR-60, FR-61, FR-63 |
@@ -198,7 +198,7 @@ Totals are computed from live `products` values, never stored (Q18, FR-18).
 
 ### S1 · `GET /api/slots?farmId=&type=delivery|pickup&date=YYYY-MM-DD`
 
-`200` → `[{ id, type, slotDate, startTime, endTime, fee, capacity }]`, filtered to `is_active = 1` and future windows of that farm (FR-49, FR-51). `capacity` is informational and is never decremented (out of scope, `ERD.md` OI-5). A farm with no active future slot cannot be checked out — a stated consequence of `slot_id NOT NULL` (Q22).
+`200` → `[{ id, type, slotDate, startTime, endTime, fee, capacity }]`, filtered to `is_active = 1` and future windows of that farm (FR-49, FR-51). Checkout only asks for `type=pickup`; since Q39 a delivery order books no window, so `type=delivery` returns the seeded history and nothing bookable reads it. `capacity` is informational and is never decremented (out of scope, `ERD.md` OI-5). A farm with no active future pickup window cannot take a pickup order — a stated consequence of the window rule (Q22).
 
 ---
 
@@ -208,8 +208,7 @@ Totals are computed from live `products` values, never stored (Q18, FR-18).
 
 ```json
 { "fulfillment": "delivery",
-  "deliveryAddress": "123 Rizal St., Baybay City",
-  "slots": [ { "farmId": 3, "slotId": 41 }, { "farmId": 7, "slotId": 88 } ] }
+  "deliveryAddress": "123 Rizal St., Baybay City" }
 ```
 
 `201`:
@@ -219,17 +218,17 @@ Totals are computed from live `products` values, never stored (Q18, FR-18).
              "createdAt": "2026-11-14 10:02:11",
              "total": "431.50",
              "legs": [ { "id": 15002, "farm": { "id": 3, "name": "Hilltop Farm" },
-                         "status": "pending", "fee": "20.00", "total": "250.00" } ] } }
+                         "status": "pending", "fee": "0.00", "total": "250.00" } ] } }
 ```
 
 Behaviour, all inside `sp_place_order` (Q20, FR-27, FR-28):
 
 - Cart read from the DB inside the procedure; request prices and quantities after the fact are ignored.
 - One leg per farm present in the cart; one `payments` row per leg, `status = unpaid` (FR-55, Q2b).
-- Total = Σ(`qty × price`) + each leg's slot fee (FR-24); lightweight derived, not stored (Q18).
+- Total = Σ(`qty × price`) + each leg's fee (FR-24); lightweight derived, not stored (Q18). A delivery leg's fee is `0.00`, so a delivery order's total is the items (Q39).
 - Stock checked and decremented in the same transaction; the cart cleared only on success (FR-26, FR-31).
 - `reference` is the display reference derived from `orders.id` (`ORD-` + zero-padded id, D-6); the schema has no reference column and no separate code is stored (`ERD.md` §2.9).
-- `slots` must contain exactly one entry per farm in the cart; a missing or foreign `slotId` → `SLOT_INVALID`.
+- Pickup: `slots` must contain exactly one entry per farm in the cart; a missing or foreign `slotId` → `SLOT_INVALID`, a window of the wrong type → `SLOT_TYPE_MISMATCH`. Delivery: no windows are read at all, so any `slots` sent with a delivery order are ignored (Q39).
 - A line whose product is now retired, or whose farm is now inactive, refuses the whole order with `PRODUCT_UNAVAILABLE` rather than silently ordering the rest (FR-45, FR-13). The app cannot create that state — K2 checks both on add — so the check covers a line retired after it was added.
 
 Errors: `EMPTY_CART`, `PRODUCT_UNAVAILABLE`, `INSUFFICIENT_STOCK`, `SLOT_INVALID`, `SLOT_TYPE_MISMATCH`, `DELIVERY_ADDRESS_REQUIRED`, `INTERNAL`. Any failure leaves zero rows and unchanged stock (FR-27, NFR-04).
@@ -252,7 +251,7 @@ Order detail with per-leg status, as-ordered line prices, slot, fee, payment sta
 
 ### L2 · `GET /api/legs/{id}`
 
-`200` → `{ id, orderId, farm, status, statusLabel, fulfillment, slot: {...}, fee, total, payment: { status, paidAt }, items: [{ productId, name, qty, unitPriceAtSale, lineTotal }], history: [{ from, to, changedBy, changedAt }] }`.
+`200` → `{ id, orderId, farm, status, statusLabel, fulfillment, address, slot: { date, start, end, type } | null, fee, total, payment: { status, paidAt }, items: [{ productId, name, qty, unitPriceAtSale, lineTotal }], history: [{ from, to, changedBy, changedAt }] }`. `slot` is `null` on a delivery leg (Q39).
 `statusLabel` renders `ready` as "Ready for Pickup" or "Ready for Delivery" from the order's fulfillment (BR-05). Access: member farmer, admin, or the owning customer — a customer sees their own leg only (FR-53, FR-57, FR-62).
 
 ### L3 · `POST /api/legs/{id}/transitions`
@@ -290,15 +289,15 @@ Any subset of `name`, `description`, `unit`, `price`, `stockQty`, `categoryId`, 
 
 ---
 
-## 12. Farms and slots (management) — F2 is built; F1, F3 and F4 are not (Q35)
+## 12. Farms and slots (management) — F2 is built (pickup only since Q39); F1, F3 and F4 are not (Q35)
 
 ### F1 · `GET /api/farms` (farmer, admin) — **not built (Q35)**. `[{ id, name, address, phone, isActive }]`, membership-scoped; admin sees all.
 
 ### F2 · `POST /api/slots` (farmer, admin)
 
-`{ "farmId": 1, "type": "delivery", "slotDate": "2026-11-20", "startTime": "08:00", "endTime": "12:00", "capacity": 20, "fee": "20.00" }`
+`{ "farmId": 1, "type": "pickup", "slotDate": "2026-11-20", "startTime": "08:00", "endTime": "12:00", "capacity": 20, "fee": "20.00" }`
 
-`201` slot. A duplicate `(farmId, slotDate, startTime, type)` → `409 CONFLICT` (Q27). `endTime` must be after `startTime`; `fee ≥ 0`; `capacity > 0` (`ERD.md` §2.6). Seeding keeps every farm's slot window rolling 30 days forward so `slot_id NOT NULL` never blocks a demo sale (Q22).
+`201` slot. `type` must be `pickup`: a delivery order books no window, so a delivery row would be unusable (Q39, `400 VALIDATION_ERROR`). A duplicate `(farmId, slotDate, startTime, type)` → `409 CONFLICT` (Q27). `endTime` must be after `startTime`; `fee ≥ 0`; `capacity > 0` (`ERD.md` §2.6). Seeding keeps every farm's pickup window rolling 30 days forward so a pickup order never blocks a demo sale (Q22).
 
 ### F3 · `PATCH /api/slots/{id}` — **not built (Q35)**. `fee`, `capacity`, `isActive`. Editing a fee does not change legs already placed (Q5, BR-16).
 

@@ -123,10 +123,11 @@ CREATE TEMPORARY TABLE t_farms AS SELECT n FROM seq WHERE n <= 10;
 CREATE TEMPORARY TABLE t_days  AS SELECT n FROM seq WHERE n <= 211;
 
 -- 3. Scheduling -----------------------------------------------------------------
--- 10 farms x 211 days (180 back .. 30 forward) x 2 windows. Past days exist because every leg
--- needs a slot of its own farm/type on/after its order date (Q22, slot_id NOT NULL); the forward
--- 30 days are what a live checkout can choose (CV-37). Expired slots are is_active = 0 so a
--- checkout query that filters on is_active cannot offer last month.
+-- 10 farms x 211 days (180 back .. 30 forward) x 2 windows. Past days exist because every seeded
+-- leg needs a slot of its own farm/type on/after its order date (Q22). The forward pickup windows
+-- are what a live checkout can choose (CV-37); the forward delivery rows stay for the seeded legs
+-- only - since Q39 a new order never books one, delivery goes straight to the address. Expired
+-- slots are is_active = 0 so a checkout query that filters on is_active cannot offer last month.
 INSERT INTO pickup_slots (id, farm_id, type, slot_date, start_time, end_time, capacity, fee, is_active)
 SELECT ((f.n - 1) * 211 + d.n) * 2 + 1,
        f.n, 'delivery', CURDATE() + INTERVAL (d.n - 180) DAY,

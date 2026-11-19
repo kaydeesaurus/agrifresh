@@ -104,11 +104,6 @@ try {
      AND TIMESTAMP(slot_date, start_time) > NOW() ORDER BY slot_date, start_time LIMIT 1`,
     [farm.farm_id],
   );
-  const [[deliverySlot]] = await root.query(
-    `SELECT id FROM pickup_slots WHERE farm_id = ? AND is_active = 1 AND type = 'delivery'
-     AND TIMESTAMP(slot_date, start_time) > NOW() ORDER BY slot_date, start_time LIMIT 1`,
-    [farm.farm_id],
-  );
 
   stockStart = await stockOf();
   stock2Start = await stockOf(product2);
@@ -145,7 +140,7 @@ try {
 
   check(
     "seed pieces exist for the probe",
-    Boolean(farm && product && product2 && pickupSlot && deliverySlot && admin && otherFarmer),
+    Boolean(farm && product && product2 && pickupSlot && admin && otherFarmer),
     `farm ${farm?.farm_id}, products ${product?.id}/${product2?.id}`,
   );
 
@@ -215,7 +210,7 @@ try {
     const [cart] = await root.query("INSERT INTO cart (customer_id) VALUES (?)", [id]);
     await root.query("INSERT INTO cart_items (cart_id, product_id, qty) VALUES (?, ?, 1)", [cart.insertId, product.id]);
   }
-  const slots = JSON.stringify([{ farmId: farm.farm_id, slotId: deliverySlot.id }]);
+  const slots = "[]";
   const [[legsBefore]] = await root.query("SELECT COUNT(*) AS n FROM seller_orders");
   const outcomes = (
     await Promise.allSettled([

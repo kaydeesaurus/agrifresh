@@ -9,9 +9,9 @@ What it does **not** own — cite, never restate: requirements (`REQUIREMENTS.md
 
 ## 1. Design principles
 
-1. **The per-farm split is the product.** A cart can span several farms and becomes one order with one *leg* per farm, each with its own schedule, fee, status and payment. The UI shows that **before** checkout, not after.
+1. **The per-farm split is the product.** A cart can span several farms and becomes one order with one *leg* per farm, each with its own fee, status and payment, and its own pickup window when pickup is chosen. The UI shows that **before** checkout, not after.
 2. **The server owns the money.** Totals come from `v_leg_summary` / `v_order_summary`. No arithmetic on money in the browser (NFR-10, Q18).
-3. **Every refusal is visible and local.** Stock, slot and race refusals appear next to the cause — never a toast that can be missed, never a stack trace (FR-74, NFR-13).
+3. **Every refusal is visible and local.** Stock, pickup-window and race refusals appear next to the cause — never a toast that can be missed, never a stack trace (FR-74, NFR-13).
 4. **Each rubric artifact is ≤ 2 clicks from a nav item and demoable in under 30 seconds** (OBJ-5, CN-05, FR-71).
 5. **Utility over storefront.** The grade is 85% database (plan §1). Restrained, dense, honest screens.
 
@@ -58,14 +58,14 @@ Fifteen screens plus 4 system states. Thirteen screens ship in v1 (S1–S12 and 
 | S2 | `/login` | Public | Login; one generic failure message | FR-02, 03, 04, 07 |
 | S3 | `/register` | Public | Customer/farmer registration; farm fields on the farmer branch | FR-01, 08, 09, 10 |
 | S4 | `/cart` | Customer | Farm-grouped lines, qty edit, remove, subtotal | FR-16…21 |
-| S5 | `/checkout` | Customer | Fulfillment, address, slot per farm, fee breakdown, place order | FR-23…32, 48…52, 55, 56 |
+| S5 | `/checkout` | Customer | Fulfillment, address, pickup window per farm, fee breakdown, place order | FR-23…32, 48…52, 55, 56 |
 | S6 | `/orders` | Customer | Own orders newest-first, per-leg chips, empty state | FR-59, 60, 63 |
 | S7 | `/orders/[id]` | Customer | Placement banner, per-leg pipeline, timeline, cancel a `pending` leg | FR-32, 41, 60, 61, 62 |
 | S8 | `/staff/legs` | Staff | Leg queue: status tabs, farm column, oldest-first when `pending` | FR-33, 39 |
-| S9 | `/staff/legs/[id]` | Staff | Leg detail: customer, items, fulfilment, slot, fee, payment, timeline, one legal action | FR-34…40, 53, 57 |
+| S9 | `/staff/legs/[id]` | Staff | Leg detail: customer, items, fulfilment with address or pickup window, fee, payment, timeline, one legal action | FR-34…40, 53, 57 |
 | S10 | `/staff/products` | Staff | Product list: farm column (admin), active/retired/all filter, link to the form | FR-43, 44, 45, 46 |
 | S11 | `/staff/products/[id]` (`new` creates) | Staff | Product form including the retire toggle | FR-43…47 |
-| S12 | `/staff/slots` | Staff | **Create-only (Q38)** — publish a pickup or delivery window and read the upcoming ones, per farm; no edit, deactivate or delete (F3 stays out) | FR-49, 51, 52, 54 |
+| S12 | `/staff/slots` | Staff | **Create-only (Q38)** — publish a pickup window and read the upcoming ones, per farm; delivery books none (Q39); no edit, deactivate or delete (F3 stays out) | FR-49, 51, 52, 54 |
 | S13 | `/staff/reports` | Staff | One date range feeding: sales totals and per-farm rows, sales by day, popular products, the orders table, low stock, and (admin only) the three subquery panels | FR-64…68, 27, 71 |
 | S14 | `/staff/farms` | Admin | **Out of v1 (Q35)** — farm list, activate/deactivate (kill switch, plan risk 7) | Q1 |
 | S15 | `/staff/audit` | Admin | **Not built — declared gap** — `order_status_history` + `audit_log` browser | FR-37, 72 |
@@ -151,38 +151,41 @@ Staff shell (farmer | admin)
 │ Delivery address *                               │                           │
 │ [____________________________________]           │ Baybay Farm               │
 │                                                  │  Carrots 1 kg     ₱80.00  │
-│ Collection schedule — one per farm               │  Baybay fee       ₱20.00  │
+│ Pickup only: collection schedule — one per farm   │  Baybay fee       ₱0.00   │
 │ ┌ Sta. Rosa Farm ──────────────────────────┐     │ ───────────────────────── │
-│ │ [Mon 17 Nov, 08:00–10:00 · ₱30.00      ▾]│     │ Total             ₱285.00 │
+│ │ [Mon 17 Nov, 08:00–10:00 · ₱0.00       ▾]│     │ Total             ₱235.00 │
 │ └──────────────────────────────────────────┘     │ Payment: Cash on Delivery │
 │ ┌ Baybay Farm ─────────────────────────────┐     │ (paid when a leg arrives) │
-│ │ [Tue 18 Nov, 13:00–15:00 · ₱20.00      ▾]│     │                           │
+│ │ [Tue 18 Nov, 13:00–15:00 · ₱0.00       ▾]│     │                           │
 │ └──────────────────────────────────────────┘     │ [      Place order      ] │
 └──────────────────────────────────────────────────┴───────────────────────────┘
 ```
 
-- The farm grouping in the summary is the **primary teaching device** for the leg model: two farms ⇒ two fees, two schedules, two statuses. One line above the picker states it: "This order comes from 2 farms. Each farm has its own schedule, fee and status."
-- The picker lists only that farm's active future slots whose `type` matches `orders.fulfillment` (FR-49, FR-51). Each farm pre-selects its earliest such slot (D-1). Changing fulfilment clears all picks and says so.
+- Delivery shows no schedule at all: the address is the whole delivery input, and each delivery leg's fee is ₱0.00 (Q39, FR-50). Pickup shows one schedule per farm, with that window's fee.
+
+- The farm grouping in the summary is the **primary teaching device** for the leg model: two farms ⇒ two legs, two fees, two statuses, and two pickup windows when pickup is chosen. One line above the cards states it: "This order comes from 2 farms. Each farm delivers its own part; all of it goes to the address above." (pickup: "Each farm has its own window, fee and status.")
+- Delivery shows no schedule and each delivery leg's fee is ₱0.00 (Q39); the address is the only delivery input and its absence blocks the button (FR-50).
+- The picker appears for pickup only and lists that farm's active future windows (FR-49, FR-51). Each farm pre-selects its earliest such window (D-1). Changing fulfilment clears all picks and says so.
 - No fulfilment is pre-selected (D-2), so the address field cannot be flagged before the choice is made.
 - No payment control: COD is static text, not a one-option select (FR-58). Amount is never editable.
-- Place order stays disabled until fulfilment is chosen, the address exists for delivery, and every farm has a slot. While pending, the button is disabled and relabelled — a duplicate order is worse than a slow one.
+- Place order stays disabled until fulfilment is chosen, the address exists for delivery, and every farm has a pickup window. While pending, the button is disabled and relabelled — a duplicate order is worse than a slow one.
 - Capacity is never shown as "x left": `pickup_slots.capacity` is informational only (OI-5).
 
 ### S7 — Order detail (also the placement confirmation)
 
 ```
-Order ORD-000123                      Placed 14 Nov 2026 · 2 legs · ₱285.00
+Order ORD-000123                      Placed 14 Nov 2026 · 2 legs · ₱235.00
 ✔ Order placed. Nothing is sent by email or SMS — check this page for updates.
 
 ┌ Sta. Rosa Farm ─────────────────────────────────────────────────────────────┐
-│ Items ₱155.00 · Delivery · Mon 17 Nov 08:00–10:00 · Fee ₱30.00                │
+│ Items ₱155.00 · Delivery to your address · Fee ₱0.00                         │
 │ ✔Placed ─ ✔Confirmed ─ ○Preparing ─ ○Ready ─ ○Delivered                      │
 │ Payment: Unpaid — cash on delivery                                           │
 │ 14 Nov 09:12  Placed     14 Nov 10:02  Confirmed by Sta. Rosa Farm           │
 │                                          [ Cancel this leg ]                 │
 └─────────────────────────────────────────────────────────────────────────────┘
 ┌ Baybay Farm ────────────────────────────────────────────────────────────────┐
-│ 1 item · ₱100.00 · Delivery · Tue 18 Nov 13:00–15:00 · Fee ₱20.00            │
+│ 1 item · ₱80.00 · Delivery to your address · Fee ₱0.00                       │
 │ ✔Placed ─ ○Confirmed ─ ○Preparing ─ ○Ready ─ ○Delivered                      │
 │ Payment: Unpaid — cash on delivery                                           │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -200,22 +203,22 @@ Delivering to: 123 Real St, Tacloban City
 Legs ▸ #4521                                      Sta. Rosa Farm · Pending
 ─────────────────────────────────────────────────────────────────────────────
 Customer   Karl de Paz · 0917… · order ORD-000123 · 2 previous orders
-Fulfilment Delivery · Mon 17 Nov 08:00–10:00 · Fee ₱30.00
+Fulfilment Delivery to the customer's address
 Address    123 Real St, Tacloban City
 ─────────────────────────────────────────────────────────────────────────────
 Item                    Qty      Price      Total
 Tomatoes                 2     ₱65.00    ₱130.00
 Kangkong                 1     ₱25.00     ₱25.00
-Slot fee                                   ₱30.00
-Leg total                                 ₱185.00     ← v_leg_summary
+Delivery fee                               ₱0.00
+Leg total                                 ₱155.00     ← v_leg_summary
 Payment  COD · Unpaid
 ─────────────────────────────────────────────────────────────────────────────
 Timeline  14 Nov 09:12 Placed · (no status changes yet)
 [ Reject ]                                              [ Confirm ]
 ```
 
-- Exactly one primary action per status; Reject is outline-danger. The delivered action names the money: "Mark delivered — collect ₱185.00 (cash on delivery)".
-- The S9 fixture is the Sta. Rosa leg of S7: ₱155.00 of items + ₱30.00 slot fee = ₱185.00 leg total; the whole order totals ₱285.00 (S5). A leg total is always Σ line totals + fee (Q18, BR-17) — never the item subtotal alone.
+- Exactly one primary action per status; Reject is outline-danger. The delivered action names the money: "Mark delivered — collect ₱155.00 (cash on delivery)".
+- The S9 fixture is the Sta. Rosa leg of S7: ₱155.00 of items + a ₱0.00 delivery fee = ₱155.00 leg total; the whole order totals ₱235.00 (S5). A leg total is always Σ line totals + fee (Q18, BR-17) — never the item subtotal alone; on a pickup leg the fee is the window's.
 - Admin variant adds a Farm column on S8 and a farm line here. A farmer opening another farm's leg gets **404, not 403** (FR-33).
 - No rejection-reason field: the schema has none and adding one is a schema change (T-6).
 
@@ -236,9 +239,9 @@ Anything not listed is a one-off inline element. No component library beyond thi
 | C7 | Money display | — | `₱1,234.56`, tabular numerals, `aria-label` with the full value |
 | C8 | Status chip | 7 statuses; `ready` renders two labels | Icon + text; label from `orders.fulfillment` |
 | C9 | Payment chip | unpaid / paid | "Unpaid — cash on delivery" |
-| C10 | Leg panel | pending / in progress / terminal / mixed | Groups items, schedule, fee, payment, actions |
+| C10 | Leg panel | pending / in progress / terminal / mixed | Groups items, window or address, fee, payment, actions |
 | C11 | Timeline | just placed / with events | Semantic `<ol>`, timestamps in `<time>` |
-| C12 | Slot picker | farm-grouped / single farm / a farm with no slots / selected / cleared | A blocked farm names the reason |
+| C12 | Pickup window picker | farm-grouped / single farm / a farm with no windows / selected / cleared | Pickup only; a blocked farm names the reason |
 | C13 | Radio card group | unselected / selected / error | Fulfilment |
 | C14 | Form field | idle / focused / invalid / required / hint | Label, hint and error bound via `aria-describedby` |
 | C15 | Data table | populated / empty / filtered-empty / narrow (stacked) | Fixed sort per screen; no column sorting in v1 |
@@ -263,7 +266,7 @@ Global: every submit has idle → pending (label change + disabled) → success 
 | S2 | — | **"Email or password is incorrect."** — identical for an unknown email (FR-02) | Redirect to `next` or the role landing |
 | S3 | — | Field-level; duplicate email; farm address or phone missing (Q29) | Both roles → `/`; the dashboard sends a farmer on to `/staff/legs` |
 | S4 | "Your cart is empty" + Browse catalog | Line retired → "Remove to continue"; qty above stock → clamped with a message | Totals update, announced |
-| S5 | Redirect to cart | Stock race (names product **and** farm), slot expired, slot type mismatch, address missing, empty cart, a farm with no slot: "Sta. Rosa Farm has no delivery slots in the next 30 days." | Order created → S7 with banner |
+| S5 | Redirect to cart | Stock race (names product **and** farm), pickup window expired or wrong type, address missing (delivery), empty cart, a farm with no pickup window: "Sta. Rosa Farm has no pickup windows in the next 30 days." | Order created → S7 with banner |
 | S6 | "No orders yet" + Browse catalog | Query failed → alert | — |
 | S7 | — | Cancel refused because the status moved on → re-render with the reason | Chip becomes `cancelled`, stock copy shown |
 | S8 | "No pending legs" | Query failed | Row updates after a transition |
@@ -281,16 +284,16 @@ A refused checkout is the demo's error-handling evidence (FR-74): a styled inlin
 |---|---|---|
 | Login failure | "Email or password is incorrect." | One string for both cases (FR-02) |
 | Cart | "Prices and totals are recalculated when you place the order. Items are not reserved until then." | Stock is not reserved before checkout (BR-14) |
-| Checkout | "This order comes from 2 farms. Each farm has its own schedule, fee and status." | States the leg model once, where it lands |
-| Fulfilment switch | "Changing this clears your chosen schedules." | Slots must match the type |
-| Slot picker | "Times are the farm's local time." | `DATETIME` is server-local (CN-12) |
+| Checkout | "This order comes from 2 farms. Each farm delivers its own part; all of it goes to the address above." | States the leg model once, where it lands (pickup: "Each farm has its own window, fee and status.") |
+| Fulfilment switch | "Changing this clears your chosen pickup windows." | A pickup window belongs to a pickup order only |
+| Pickup window picker | "Times are the farm's local time." | `DATETIME` is server-local (CN-12) |
 | Payment | "Cash on delivery. Pay the farmer when you receive this leg." | One method (FR-58) |
 | Retire product | "Retire this product? It disappears from the catalog. Existing orders keep their items." | FR-45, FR-47 |
 | Reject leg | "Reject this leg? The items go back to stock and the customer is not charged. This cannot be undone." | BR-13, Q24, Q33 |
 | Cancel leg | "Cancel this leg? The items go back to stock. This cannot be undone." | Q11 |
-| Mark delivered | "Mark delivered — collect ₱185.00 (cash on delivery)." | The money consequence is in the confirm |
+| Mark delivered | "Mark delivered — collect ₱155.00 (cash on delivery)." | The money consequence is in the confirm |
 | Orders page | "This page doesn't update by itself. Reload to see new statuses." | No notification channel exists |
-| Reports footer | "Revenue counts pending, confirmed, preparing, ready and delivered legs, dated when the leg was placed. Rejected and cancelled legs are excluded." | Q23 basis label, required on screen |
+| Reports basis | "Items + pickup fees; legs not rejected or cancelled; dated on the leg's created_at (Q23, BR-27, Q39)." | The Q23 basis label, required on screen; delivery legs carry no fee |
 
 ---
 
@@ -370,7 +373,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | F4 checkout (FR-23…32) | S5, S7 | Covered; per-farm fee lines make FR-24 visible |
 | F5 legs (FR-33…42) | S8, S9, S7 | Covered; terminal statuses render no action |
 | F6 products (FR-43…47) | S10, S11 | Built after the freeze (Q36): list, form, retire toggle, P1/P2 |
-| F7 scheduling (FR-48…54) | S5, S12 | Selection covered on S5 (per-farm grouped picker); creation on S12 (`/staff/slots`, Q38), create-only — a seeded window can be published over but not edited, so the seed still supplies the history |
+| F7 scheduling (FR-48…54) | S5, S12 | Selection covered on S5 (per-farm grouped pickup picker; delivery books no window, Q39); creation on S12 (`/staff/slots`, Q38), create-only and pickup-only — a seeded window can be published over but not edited, so the seed still supplies the history |
 | F8 payment (FR-55…58) | S5, S7, S9, S13 | Read-only by design; no method control |
 | F9 history (FR-59…63) | S6, S7 | Covered; no order-level status |
 | F10 reports (FR-64…68) | S13 | Covered; basis label mandatory |
@@ -386,7 +389,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 
 | # | Decision | Consequence carried by this document |
 |---|---|---|
-| D-1 | Auto-select each farm's earliest active future slot of the matching type | Per-farm schedule is echoed in the sticky summary; changing fulfilment clears the picks |
+| D-1 | Auto-select each farm's earliest active future pickup window | Per-farm fee is echoed in the sticky summary; changing fulfilment clears the picks |
 | D-2 | No fulfilment pre-selected | Address validation cannot fire before the choice exists |
 | D-3 | Palette in §10 approved | Contrast ratios must be verified in build; the targets, not the hexes, are the requirement |
 | D-4 | S15 audit screen included, labelled a demonstration surface | It sits outside F1–F10 and must be introduced as evidence for FR-72; not built in v1 (Q35), the one declared gap |
@@ -404,7 +407,7 @@ No accessibility NFR exists in the sources; the target is **WCAG 2.2 AA** (propo
 | # | Trade-off | Gained | Lost |
 |---|---|---|---|
 | T-1 | No product detail page; description in a card disclosure | Catalog → order stays at ~5 interactions; one less route | Long descriptions are cramped; no per-product deep link |
-| T-2 | Slot auto-selected per farm (D-1) | Interaction budget; fewer refused checkouts | A customer can order without consciously picking a time; mitigated by the per-farm summary |
+| T-2 | Pickup window auto-selected per farm (D-1) | Interaction budget; fewer refused checkouts | A customer can order pickup without consciously picking a time; mitigated by the per-farm fee line |
 | T-3 | One generic login error | FR-02 | The familiar "no such account" hint |
 | T-4 | Leg-grouped order detail, no order status | Honest to the model (FR-63) | Customers read N chips instead of one badge |
 | T-5 | Capacity never displayed | `capacity` is not enforced (OI-5) — showing it would be a lie | No scarcity device |

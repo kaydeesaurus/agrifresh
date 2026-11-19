@@ -34,7 +34,7 @@ flowchart LR
     P[Proponent at the console] -->|db:setup, seed,<br/>EXPLAIN, GRANT demo| DB
 ```
 
-`Delivery person` is deliberately outside the system: the database records a slot and a fee; the handover itself is off-system (`REQUIREMENTS.md` §2, derived).
+`Delivery person` is deliberately outside the system: the database records a delivery address, or for pickup a window and its fee; the handover itself is off-system (`REQUIREMENTS.md` §2, derived).
 
 The **instructor/panel** and **peers** consume the presentation, not the system (`REQUIREMENTS.md` §2).
 
@@ -160,8 +160,8 @@ One call performs the whole checkout (Q20, M3, FR-27/FR-28):
 1. `START TRANSACTION`.
 2. Lock the customer's `cart` row with `FOR UPDATE`, then its lines (`SELECT COUNT(*) … FOR UPDATE`), so two checkouts by the same customer serialise and no other tab can add, edit or remove a line while the transaction runs; then read `cart_items JOIN products` — prices and quantities always come from the database, never from the request. The stock guard is what keeps two *different* customers from selling the same last unit.
 3. Group lines by `farm_id`; one leg per farm.
-4. Validate: cart non-empty; stock sufficient per line; each slot exists, belongs to that leg's farm, matches the order's fulfillment type, is active and future (FR-49/FR-51); delivery requires an address (BR-10).
-5. Insert the order and one leg per farm, snapshotting `pickup_slots.fee`; lock the leg's product rows, then decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; insert the leg's `order_items` with the price snapshot (Q18) and its `payments` row; remove the ordered lines from the cart.
+4. Validate: cart non-empty; stock sufficient per line; delivery requires an address (BR-10); for pickup each window exists, belongs to that leg's farm, is of type `pickup`, active and future (FR-49/FR-51). A delivery order sends no windows (Q39).
+5. Insert the order and one leg per farm, snapshotting `pickup_slots.fee` for a pickup leg (a delivery leg stores `slot_id NULL` and `fee 0.00`, Q39); lock the leg's product rows, then decrement `products.stock_qty` with the stock test inside the write (`UPDATE … WHERE stock_qty >= ci.qty`) and signal `INSUFFICIENT_STOCK` when that changes fewer rows than the leg has; insert the leg's `order_items` with the price snapshot (Q18) and its `payments` row; remove the ordered lines from the cart.
 6. `COMMIT`. Any failure → `EXIT HANDLER` → `ROLLBACK`, no partial rows, stock unchanged.
 
 The procedure returns a signal-style error for each refusal reason rather than a partial result. Signals raised by the schema are mapped to user-facing messages by the route handler — never surfaced as stack traces (FR-74).
@@ -242,7 +242,7 @@ Rule: `01_schema.sql` matches `ERD.md` exactly; app code contains no DDL and no 
 | ADR | Decision | Status | Source |
 |---|---|---|---|
 | AD-1 | Hand-written SQL + `mysql2`; no ORM; schema as numbered `.sql` files | Approved | Q15, Q17, CN-03 |
-| AD-2 | Multi-farm model; one order splits into per-farm legs; status, slot, fee and payment live on the leg | Approved | Q1, Q2, Q2b |
+| AD-2 | Multi-farm model; one order splits into per-farm legs; status, fee, payment and (pickup only) the window live on the leg | Approved | Q1, Q2, Q2b, Q39 |
 | AD-3 | Cart persisted in the DB; login required to add; stock not reserved | Approved | Q6, BR-14 |
 | AD-4 | Stock decremented inside the checkout transaction; restored on reject/cancel | Approved | Q9, Q11, BR-11/13 |
 | AD-5 | No stored totals; totals derived in views and functions; two snapshot money values only | Approved | Q18, Q21, Q5 |
@@ -258,7 +258,7 @@ Changing an Approved row requires a Lead ruling; changing a Proposed row does no
 
 ## 11. Non-goals
 
-Payment gateway, online payment, SMS/email, courier tracking or maps, mobile app, reviews, promos, multi-currency, tax, product search, wishlist, farmer verification workflow, returns workflow, slot capacity enforcement, route planning, dashboards beyond tabular reports, public deployment/CI, password reset, abandoned-cart cleanup.
+Payment gateway, online payment, SMS/email, courier tracking or maps, mobile app, reviews, promos, multi-currency, tax, wishlist, farmer verification workflow, returns workflow, slot capacity enforcement, route planning, dashboards beyond tabular reports, public deployment/CI, password reset, abandoned-cart cleanup. (Product search is no longer a non-goal: Q37 built one box over product or farm name on S1.)
 
 Source: `REQUIREMENTS.md` §7 (absent from the documents, or excluded by decision). Do not add these to a milestone; they belong in the deck's "Future Improvements".
 

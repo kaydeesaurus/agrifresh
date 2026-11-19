@@ -28,16 +28,16 @@ O:92–O:206). Deck order follows it exactly, ten sections.
 
 - **Title:** AgriFresh — a multi-farm produce ordering system.
 - **Problem:** one order can contain produce from several farms, but each farm has its own stock,
-  its own pickup or delivery schedule, its own fee and its own fulfilment status. A single
-  `orders.status` column cannot say "farm 1 has delivered, farm 3 has not".
-- **Answer:** an order that splits into one **seller leg per farm**, each with its own slot, fee,
-  status and payment — 14 tables, 3 database principals, 5 views, 2 procedures, 2 triggers,
-  2 functions, 9 measured indexes.
+  its own fee and its own fulfilment status, and a pickup order adds a pickup window per farm. A
+  single `orders.status` column cannot say "farm 1 has delivered, farm 3 has not".
+- **Answer:** an order that splits into one **seller leg per farm**, each with its own fee, status
+  and payment (and its own pickup window when pickup is chosen) — 14 tables, 3 database principals,
+  5 views, 2 procedures, 2 triggers, 2 functions, 9 measured indexes.
 - **Users:** customer (browses, orders, cancels while pending), farmer (owns one or more farms; sees
-  and advances only their own legs, and manages their own products), admin (every farm, every leg,
-  the reports, and product management on any farm). Slot and farm maintenance screens are **out of
-  v1** (Q35) — schedules and the farm kill switch come from the seed, so do not promise a slot or
-  farm screen on stage.
+  and advances only their own legs, and manages their own products and pickup windows), admin (every
+  farm, every leg, the reports, product management on any farm). The farm screen is **out of v1**
+  (Q35) — the farm kill switch comes from the seed, so do not promise it on stage. S12 publishes
+  pickup windows only: delivery goes to the address and books no window (Q39).
 - **Scale shown today:** 5,011 users, 20,000 orders, 30,000 legs, 60,000 order lines, 116,595
   history rows — 266,264 rows in total, all from `db/08_seed.sql`.
 
@@ -69,10 +69,11 @@ dependency — a product stores `farm_id`, never the farm's name or phone; a far
 
 - `order_items.line_total` is `GENERATED ALWAYS AS (qty * unit_price_at_sale) VIRTUAL` (Q26): the
   arithmetic has one definition, and no stored total can disagree with its inputs.
-- The two stored money values look redundant and are not: `seller_orders.fee` equals the slot's fee
+- The two stored money values look redundant and are not: `seller_orders.fee` equals the pickup window's fee
   *today*, and `unit_price_at_sale` equals the product's price *today* — but both record the value
   at the moment of the business event (Q18, BR-27). Replacing them with live lookups would rewrite
-  historical invoices every time a farmer edits a price.
+  historical invoices every time a farmer edits a price. A delivery leg records `fee = 0.00` and
+  `slot_id NULL`: no window, no fee (Q39).
 
 **Slide II.3 — the schema, with constraints highlighted.** One real `CREATE TABLE`, quoted from
 `db/01_schema.sql`, not retyped:
@@ -101,7 +102,7 @@ Then the three constraints that carry the design, each with the reason:
 | Constraint | Where | Why it exists |
 |---|---|---|
 | `UNIQUE (order_id, farm_id)` | `seller_orders` | one leg per farm per order — the rule, enforced by the engine, not by app code |
-| `UNIQUE (farm_id, slot_date, start_time, type)` | `pickup_slots` (`uq_slots_window`) | a farm cannot have two slots of the same type in the same window; pickup and delivery may share it |
+| `UNIQUE (farm_id, slot_date, start_time, type)` | `pickup_slots` (`uq_slots_window`) | a farm cannot have two windows of the same type in the same slot of time; the app only creates pickup ones now (Q39) |
 | `CHECK (stock_qty >= 0)` | `products` | last line of defence under the guarded decrement; it turns a bug into an error, not negative stock |
 
 Money is `DECIMAL(10,2)` everywhere and `BIGINT UNSIGNED` in the app's cents arithmetic, never
@@ -237,9 +238,9 @@ Source: `ARCHITECTURE.md` §8, `db/11_views.sql`.
 2. `START TRANSACTION`;
 3. lock the cart row **and its lines** with `FOR UPDATE` — two checkouts by one customer serialise,
    and a second tab cannot edit a line mid-checkout;
-4. verify one slot per farm — the farm's own, active, in the future, of the requested type; a
-   missing or foreign slot is `SLOT_INVALID`, a valid slot of the wrong type is
-   `SLOT_TYPE_MISMATCH`, never a silent default;
+4. for pickup, verify one window per farm — the farm's own, active, in the future, of type
+   `pickup`; a missing or foreign window is `SLOT_INVALID`, a valid window of the wrong type is
+   `SLOT_TYPE_MISMATCH`, never a silent default. A delivery order sends no windows at all (Q39);
 5. `INSERT orders` → `INSERT seller_orders` (one leg per farm, cursor over `DISTINCT farm_id`);
 6. **guarded stock decrement** — test and write in one statement;
 7. snapshot the price into `order_items`, insert the `payments` row (`unpaid`, COD);
@@ -270,9 +271,9 @@ BEGIN
 END;
 ```
 
-Any `SIGNAL` above — empty cart, missing slot, wrong slot type, insufficient stock, or a trigger —
+Any `SIGNAL` above — empty cart, missing or wrong pickup window, insufficient stock, or a trigger —
 leaves **no order, no leg, no item, no payment**, and stock and cart unchanged. `checkout:check`
-asserts the five refusal codes and that the order count did not move across them (M3).
+asserts the refusal codes and that the order count did not move across them (M3).
 
 **Slide V.3 — concurrency.** Two sessions check out the last unit at the same time: exactly one leg
 commits, the other gets `409 INSUFFICIENT_STOCK`. Product rows are locked before the decrement
@@ -307,7 +308,7 @@ Source: `ARCHITECTURE.md` §7, `db/09_routines.sql`, `scripts/tx-check.mjs`.
 | `idx_items_product (product_id)` | never-ordered products; popularity |
 | `idx_products_active_farm (is_active, farm_id)` | the catalog and its farm filter |
 | `idx_products_category (category_id)` | the category filter, per-category reports |
-| `idx_slots_farm_active_date (farm_id, is_active, slot_date)` | the checkout slot picker |
+| `idx_slots_farm_active_date (farm_id, is_active, slot_date)` | the checkout pickup window picker |
 | `idx_members_user (user_id)` | which farms a farmer owns |
 | `idx_audit_created (created_at)` | the audit range (S15, not built — kept for it) |
 
@@ -357,8 +358,10 @@ Run sheet, timings, reset step and fallbacks: **`DEMO.md`**. One line for the sl
 > injection attempt.
 
 What the audience should watch for, in order: prepared-statement login; two farms in one cart; the
-per-farm slot picker; the confirmation with two legs, each with its own status; the farmer's queue
-showing only their farms; the report naming its view; the `401` on the injected email.
+delivery address with no schedule to pick; the confirmation with two legs, each with its own status;
+the farmer's queue showing only their farms; the report naming its view; the `401` on the injected
+email. Optionally switch the checkout to **Farm pickup** to show the per-farm window picker and its
+fee.
 
 ## VIII. Peer feedback integration — 15%
 
@@ -377,7 +380,7 @@ checkpoints (each already has a traceable change in this repo):
 
 | If this was said | What changed | Effect |
 |---|---|---|
-| "one status per order is not enough" | `seller_orders` legs with their own status, slot and fee (Q1, Q6) | per-farm fulfilment; mixed orders report `mixed` |
+| "one status per order is not enough" | `seller_orders` legs with their own status and fee (Q1, Q6) | per-farm fulfilment; mixed orders report `mixed` |
 | "show that the database refuses, not that the code does" | three MySQL principals + `grant:check` (Q25, M2) | 7 refusals proven from the app's own connection (`1142`) |
 | "index claims need numbers" | `indexes:check` inverts each index and measures (M7) | 36,154 → 76 ms on the dormant panel, plans shown |
 | "reject from confirmed too" | Q32: reject edge added from `confirmed` | one edge in the state machine, one branch in `sp_advance_leg` |
@@ -419,7 +422,7 @@ Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35-Q36.
 | What happens if stock runs out mid-checkout? | Guarded `UPDATE` + `ROW_COUNT()` → `409 INSUFFICIENT_STOCK`, whole transaction rolled back. | `09_routines.sql`, `tx:check` |
 | Is the price on an old order still right? | Yes — `unit_price_at_sale` and `seller_orders.fee` are snapshots. | `01_schema.sql`, Q18 |
 | Can you revoke a session? | Not the token itself (stateless, 7 days); deactivating the user stops every request because each one re-reads the row. A denylist is the documented upgrade. | `lib/session.js` |
-| What is not built? | S15 audit screen; the S14 farm screen; editing or deactivating a slot (S12 is create-only); queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35–Q38 |
+| What is not built? | S15 audit screen; the S14 farm screen; editing or deactivating a window (S12 publishes pickup windows only); a delivery window (delivery goes to the address, Q39); queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35–Q39 |
 
 ## Asset checklist
 
@@ -435,7 +438,7 @@ the browser.
 | `audit_log` row for the confirmed leg | slides III.5, VII |
 | catalog page 1 and page 2 (the two Pechays) | slide VII |
 | cart with two farm sections | slide VII |
-| checkout with both slot pickers and the fees block | slide VII |
+| checkout with the delivery address and the fees block (and, if wanted, the pickup variant with two window pickers) | slide VII |
 | confirmation `ORD-…` with two legs, both pending | slide VII |
 | pending queue with the new legs at the bottom | slide VII |
 | leg page after Confirm: timeline entry with the actor | slide VII |

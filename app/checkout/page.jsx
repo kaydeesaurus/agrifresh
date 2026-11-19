@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { money, toCents } from "@/lib/money";
 
-// S5. The per-farm slot picker is the leg model made visible: two farms means two schedules, two
-// fees and two statuses. No payment control — COD is static (FR-58). No fulfilment is
+// S5. The per-farm split is the leg model made visible: two farms means two fees, two statuses and,
+// for pickup, two windows. No payment control — COD is static (FR-58). No fulfilment is
 // preselected (D-2), and the button stays disabled until the request is complete.
 export default function CheckoutPage() {
   const [cart, setCart] = useState(null);
@@ -43,14 +43,15 @@ export default function CheckoutPage() {
     return [...seen.values()];
   }, [cart]);
 
-  // Changing fulfilment clears every pick: a delivery window is not a pickup window (FR-49).
+  // Pickup is the only fulfilment with a window to choose (Q39). Delivery goes to the address,
+  // so the delivery branch asks the server for nothing.
   useEffect(() => {
-    if (!fulfillment || farms.length === 0) return;
+    if (fulfillment !== "pickup" || farms.length === 0) return;
     let cancelled = false;
     (async () => {
       const entries = await Promise.all(
         farms.map(async (farm) => {
-          const res = await fetch(`/api/slots?farmId=${farm.id}&type=${fulfillment}`).catch(() => null);
+          const res = await fetch(`/api/slots?farmId=${farm.id}&type=pickup`).catch(() => null);
           const rows = res ? await res.json().catch(() => []) : [];
           return [farm.id, Array.isArray(rows) ? rows : []];
         }),
@@ -65,13 +66,12 @@ export default function CheckoutPage() {
   }, [fulfillment, farms]);
 
   const slotOf = (farmId) => (slots[farmId] ?? []).find((s) => String(s.id) === picked[farmId]);
-  const feesCents = farms.reduce((sum, f) => sum + toCents(slotOf(f.id)?.fee ?? 0), 0);
+  const feesCents = fulfillment === "pickup" ? farms.reduce((sum, f) => sum + toCents(slotOf(f.id)?.fee ?? 0), 0) : 0;
   const totalCents = toCents(cart?.total ?? 0) + feesCents;
   const ready =
-    fulfillment !== "" &&
-    farms.length > 0 &&
-    farms.every((f) => picked[f.id]) &&
-    (fulfillment !== "delivery" || address.trim() !== "");
+    fulfillment === "delivery"
+      ? farms.length > 0 && address.trim() !== ""
+      : fulfillment === "pickup" && farms.length > 0 && farms.every((f) => picked[f.id]);
 
   async function place(event) {
     event.preventDefault();
@@ -83,7 +83,10 @@ export default function CheckoutPage() {
       body: JSON.stringify({
         fulfillment,
         deliveryAddress: fulfillment === "delivery" ? address : undefined,
-        slots: farms.map((f) => ({ farmId: f.id, slotId: Number(picked[f.id]) })),
+        slots:
+          fulfillment === "pickup"
+            ? farms.map((f) => ({ farmId: f.id, slotId: Number(picked[f.id]) }))
+            : [],
       }),
     }).catch(() => null);
     if (!res) {
@@ -195,7 +198,10 @@ export default function CheckoutPage() {
 
         {fulfillment !== "" && farms.length > 1 && (
           <p>
-            This order comes from {farms.length} farms. Each farm has its own schedule, fee and status.
+            This order comes from {farms.length} farms.{" "}
+            {fulfillment === "pickup"
+              ? "Each farm has its own window, fee and status."
+              : "Each farm delivers its own part; all of it goes to the address above."}
           </p>
         )}
 
@@ -213,8 +219,10 @@ export default function CheckoutPage() {
                     </li>
                   ))}
                 </ul>
-                {(slots[farm.id] ?? []).length === 0 ? (
-                  <p role="alert">No {fulfillment} slots for this farm right now.</p>
+                {fulfillment === "delivery" ? (
+                  <p style={{ margin: 0 }}>Delivered by this farm to your address. No delivery fee.</p>
+                ) : (slots[farm.id] ?? []).length === 0 ? (
+                  <p role="alert">No pickup slots for this farm right now.</p>
                 ) : (
                   <label>
                     Collection schedule
@@ -232,7 +240,9 @@ export default function CheckoutPage() {
                     </select>
                   </label>
                 )}
-                <p style={{ margin: "8px 0 0" }}>Fee {row ? `₱${row.fee}` : "—"}</p>
+                {fulfillment === "pickup" && (
+                  <p style={{ margin: "8px 0 0" }}>Fee {row ? `₱${row.fee}` : "—"}</p>
+                )}
               </section>
             );
           })}

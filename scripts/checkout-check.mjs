@@ -150,30 +150,23 @@ try {
   const patched = await res.json();
   check("K3 sets the quantity", patched.items.find((i) => i.productId === a.id).qty === 2);
 
-  // 4. Slots: future, active, matching the fulfilment type.
-  const slotsA = await (await get(`/api/slots?farmId=${a.farm.id}&type=delivery`)).json();
-  const slotsB = await (await get(`/api/slots?farmId=${b.farm.id}&type=delivery`)).json();
+  // 4. Windows: pickup is the only fulfilment that books one (Q39); delivery is address-only.
+  const pickupA = await (await get(`/api/slots?farmId=${a.farm.id}&type=pickup`)).json();
+  const pickupB = await (await get(`/api/slots?farmId=${b.farm.id}&type=pickup`)).json();
   check(
-    "S1 lists future delivery slots for both farms",
-    slotsA.length > 0 && slotsB.length > 0 && slotsA.every((s) => s.type === "delivery"),
-    `${slotsA.length} + ${slotsB.length} windows`,
+    "S1 lists future pickup windows for both farms",
+    pickupA.length > 0 && pickupB.length > 0 && pickupA.every((s) => s.type === "pickup"),
+    `${pickupA.length} + ${pickupB.length} windows`,
   );
-  if (slotsA.length === 0 || slotsB.length === 0) throw new Error("seed has no future delivery slots");
-  const slotA = slotsA[0];
-  const slotB = slotsB[0];
+  if (pickupA.length === 0 || pickupB.length === 0) throw new Error("seed has no future pickup windows");
+  const deliveryA = await (await get(`/api/slots?farmId=${a.farm.id}&type=delivery`)).json();
+  const deliverySlot = deliveryA[0];
 
-  // 5. Checkout: one order, one leg per farm, total to the cent.
-  const expectedTotal = (cents(subtotal) + cents(slotA.fee) + cents(slotB.fee)) / 100;
+  // 5. Checkout: one order, one leg per farm, total to the cent. Delivery books no window and no
+  // fee, so the total is the items alone.
   res = await post(
     "/api/orders",
-    {
-      fulfillment: "delivery",
-      deliveryAddress: "123 Rizal St., Baybay City",
-      slots: [
-        { farmId: a.farm.id, slotId: slotA.id },
-        { farmId: b.farm.id, slotId: slotB.id },
-      ],
-    },
+    { fulfillment: "delivery", deliveryAddress: "123 Rizal St., Baybay City" },
     cookie,
   );
   const placed = await res.json();
@@ -182,14 +175,12 @@ try {
   check("O1 reference is derived from the id", /^ORD-\d{6}$/.test(order?.reference ?? ""), order?.reference);
   check(
     "O1 total reconciles to the cent",
-    order?.total === expectedTotal.toFixed(2),
-    `${order?.total} vs ${expectedTotal.toFixed(2)} (items ${subtotal.toFixed(2)} + fees)`,
+    order?.total === subtotal.toFixed(2),
+    `${order?.total} vs ${subtotal.toFixed(2)} (items only)`,
   );
   check(
-    "O1 legs start pending and each carries its own fee",
-    order?.legs.every((l) => l.status === "pending") &&
-      order.legs.some((l) => l.fee === slotA.fee) &&
-      order.legs.some((l) => l.fee === slotB.fee),
+    "O1 delivery legs start pending with no fee",
+    order?.legs.every((l) => l.status === "pending" && l.fee === "0.00"),
   );
 
   // 6. Consequences of a successful checkout.
@@ -209,13 +200,13 @@ try {
   check("one unpaid payment per leg", paid.n === 2 && Number(paid.unpaid) === 2, `${paid.n} rows`);
 
   // 7. Refusals leave no rows. An empty cart refuses before anything is read.
-  res = await post("/api/orders", { fulfillment: "pickup", slots: [] }, cookie);
+  res = await post("/api/orders", { fulfillment: "delivery", deliveryAddress: "x" }, cookie);
   check("EMPTY_CART", res.status === 409 && (await res.json()).error.code === "EMPTY_CART", `HTTP ${res.status}`);
 
   await post("/api/cart/items", { productId: a.id, qty: 1 }, cookie);
   const [[ordersBefore]] = await root.query("SELECT COUNT(*) AS n FROM orders WHERE customer_id = ?", [customerId]);
 
-  res = await post("/api/orders", { fulfillment: "delivery", slots: [{ farmId: a.farm.id, slotId: slotA.id }] }, cookie);
+  res = await post("/api/orders", { fulfillment: "delivery" }, cookie);
   check(
     "DELIVERY_ADDRESS_REQUIRED",
     res.status === 400 && (await res.json()).error.code === "DELIVERY_ADDRESS_REQUIRED",
@@ -224,24 +215,30 @@ try {
 
   res = await post(
     "/api/orders",
-    { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: slotB.id }] },
+    { fulfillment: "pickup", slots: [{ farmId: a.farm.id, slotId: pickupB[0].id }] },
     cookie,
   );
   check(
-    "SLOT_INVALID (another farm's slot)",
+    "SLOT_INVALID (another farm's pickup window)",
     res.status === 409 && (await res.json()).error.code === "SLOT_INVALID",
     `HTTP ${res.status}`,
   );
 
-  const pickupA = await (await get(`/api/slots?farmId=${a.farm.id}&type=pickup`)).json();
-  if (pickupA.length > 0) {
+  res = await post("/api/orders", { fulfillment: "pickup", slots: [] }, cookie);
+  check(
+    "pickup without a window is refused before the procedure",
+    res.status === 400 && (await res.json()).error.code === "VALIDATION_ERROR",
+    `HTTP ${res.status}`,
+  );
+
+  if (deliverySlot) {
     res = await post(
       "/api/orders",
-      { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: pickupA[0].id }] },
+      { fulfillment: "pickup", slots: [{ farmId: a.farm.id, slotId: deliverySlot.id }] },
       cookie,
     );
     check(
-      "SLOT_TYPE_MISMATCH (pickup window on a delivery order)",
+      "SLOT_TYPE_MISMATCH (delivery window on a pickup order)",
       res.status === 409 && (await res.json()).error.code === "SLOT_TYPE_MISMATCH",
       `HTTP ${res.status}`,
     );
@@ -250,11 +247,7 @@ try {
   // The cart cannot hold more than stock (K2/K3), so the only way to exercise the checkout
   // guard is to sell the last unit between the add and the order.
   await root.query("UPDATE products SET stock_qty = 0 WHERE id = ?", [a.id]);
-  res = await post(
-    "/api/orders",
-    { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: slotA.id }] },
-    cookie,
-  );
+  res = await post("/api/orders", { fulfillment: "delivery", deliveryAddress: "x" }, cookie);
   const refused = await res.json();
   check(
     "INSUFFICIENT_STOCK with no rows written",
@@ -270,11 +263,7 @@ try {
   // rather than place a partial one (FR-45, FR-13).
   await root.query("UPDATE products SET is_active = 0 WHERE id = ?", [a.id]);
   deactivated = a.id;
-  res = await post(
-    "/api/orders",
-    { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: slotA.id }] },
-    cookie,
-  );
+  res = await post("/api/orders", { fulfillment: "delivery", deliveryAddress: "x" }, cookie);
   check(
     "PRODUCT_UNAVAILABLE when the product was retired after the add",
     res.status === 409 && (await res.json()).error.code === "PRODUCT_UNAVAILABLE",
@@ -285,11 +274,7 @@ try {
 
   await root.query("UPDATE farms SET is_active = 0 WHERE id = ?", [a.farm.id]);
   farmOff = a.farm.id;
-  res = await post(
-    "/api/orders",
-    { fulfillment: "delivery", deliveryAddress: "x", slots: [{ farmId: a.farm.id, slotId: slotA.id }] },
-    cookie,
-  );
+  res = await post("/api/orders", { fulfillment: "delivery", deliveryAddress: "x" }, cookie);
   check(
     "PRODUCT_UNAVAILABLE when the farm is switched off after the add",
     res.status === 409 && (await res.json()).error.code === "PRODUCT_UNAVAILABLE",

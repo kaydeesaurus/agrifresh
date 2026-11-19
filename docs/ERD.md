@@ -133,7 +133,7 @@ erDiagram
     users ||--o{ orders : "places"
     orders ||--|{ seller_orders : "splits into"
     farms ||--o{ seller_orders : "fulfils"
-    pickup_slots ||--o{ seller_orders : "schedules"
+    pickup_slots |o--o{ seller_orders : "schedules"
     seller_orders ||--|{ order_items : "contains"
     products ||--o{ order_items : "sold as"
     seller_orders ||--|| payments : "settled by"
@@ -142,7 +142,7 @@ erDiagram
     users |o--o{ audit_log : "triggers"
 ```
 
-Conventions: `BIGINT UNSIGNED` ids, `INT UNSIGNED` for `categories.id`; FKs repeat the referenced id type exactly. `DATETIME` is server-local — single-machine demo (CN-12). Booleans are `TINYINT(1)`.
+Conventions: `BIGINT UNSIGNED` ids, `INT UNSIGNED` for `categories.id`; FKs repeat the referenced id type exactly. `DATETIME` is server-local — single-machine demo (CN-12). Booleans are `TINYINT(1)`. `seller_orders.slot_id` is the one nullable FK: `NULL` on a delivery leg, which books no window (Q39).
 
 ---
 
@@ -222,7 +222,7 @@ Constraints: `CHECK (price >= 0)`, `CHECK (stock_qty >= 0)`, `INDEX (category_id
 | `start_time` | TIME | no | — | | |
 | `end_time` | TIME | no | — | | `CHECK (end_time > start_time)` |
 | `capacity` | INT | no | — | | `CHECK (capacity > 0)`; **informational only** — capacity enforcement is out of scope (OI-5) |
-| `fee` | DECIMAL(10,2) | no | 0.00 | | `CHECK (fee >= 0)`; snapshotted at checkout (Q5) |
+| `fee` | DECIMAL(10,2) | no | 0.00 | | `CHECK (fee >= 0)`; snapshotted at checkout (Q5). Delivery books no window, so a delivery leg stores 0.00 (Q39) |
 | `is_active` | TINYINT(1) | no | 1 | | |
 
 Constraints: `CHECK (end_time > start_time)`, `CHECK (capacity > 0)`, `CHECK (fee >= 0)`, `UNIQUE (farm_id, slot_date, start_time, type)` (Q27); FK `ON DELETE RESTRICT`.
@@ -271,8 +271,8 @@ No status, no totals — Q18.
 | `order_id` | BIGINT UNSIGNED | no | — | FK → `orders.id` | |
 | `farm_id` | BIGINT UNSIGNED | no | — | FK → `farms.id` | |
 | `status` | ENUM('pending','confirmed','preparing','ready','delivered','rejected','cancelled') | no | `'pending'` | | Q8; `ready` labelled by fulfillment type (BR-05) |
-| `slot_id` | BIGINT UNSIGNED | no | — | FK → `pickup_slots.id` | **NOT NULL** (Q22) |
-| `fee` | DECIMAL(10,2) | no | — | | snapshot at placement (Q5, BR-16); `CHECK (fee >= 0)` |
+| `slot_id` | BIGINT UNSIGNED | **yes** | `NULL` | FK → `pickup_slots.id` | `NULL` on a delivery leg — delivery books no window (Q39); a pickup leg always carries one |
+| `fee` | DECIMAL(10,2) | no | — | | snapshot at placement (Q5, BR-16); 0.00 on a delivery leg (Q39); `CHECK (fee >= 0)` |
 | `created_at` | DATETIME | no | CURRENT_TIMESTAMP | | |
 | `updated_at` | DATETIME | no | CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP | | |
 
@@ -376,7 +376,7 @@ Written **only** by the trigger; `INSERT`/`UPDATE`/`DELETE` revoked from the app
 | `idx_history_leg_date` | `order_status_history (seller_order_id, changed_at)` | leg timeline (FR-37) | measurable |
 | `idx_audit_created` | `audit_log (created_at)` | audit browsing at the defense (S15, not built) | structural - 0 rows at seed (the trigger is the only writer), ~60 after the M5-M7 probes, so it scans either way; kept for the log's future size |
 | `idx_members_user` | `farm_members (user_id)` | farm-scoping subquery on every farmer/admin request | structural — justify by `EXPLAIN` type |
-| `idx_slots_farm_active_date` | `pickup_slots (farm_id, is_active, slot_date)` | checkout slot picker (FR-49/51) | structural |
+| `idx_slots_farm_active_date` | `pickup_slots (farm_id, is_active, slot_date)` | the checkout pickup-window picker (FR-49/51) | structural |
 | `uq_legs_order_farm` | `seller_orders (order_id, farm_id)` UQ | order detail and leg listing; also serves the `order_id` prefix — why no separate `seller_orders(order_id)` index exists (Q26) | structural |
 | `uq_slots_window` | `pickup_slots (farm_id, slot_date, start_time, type)` UQ | blocks duplicate slot windows; also serves the slot-picker prefix (Q27) | structural |
 | `uq_cart_customer` | `cart (customer_id)` UQ | cart lookup by customer | structural |
@@ -413,7 +413,7 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 | 5 | Legal status graph only (BR-01–03, Q32) | `sp_advance_leg` transition table | `pending → delivered` and `preparing → rejected` both refused |
 | 6 | Every status change stores old/new/actor/time (FR-37) | trigger `trg_order_status_audit` → `order_status_history` | history rows match the actions taken |
 | 7 | Privileged change audited even outside the app (FR-72) | same trigger → `audit_log`; app has no write grant | raw CLI `UPDATE` still writes an audit row |
-| 8 | Slot belongs to the leg's farm, matches type, is active and future (FR-49/51, Q22) | `sp_place_order` | `SLOT_INVALID` / `SLOT_TYPE_MISMATCH` |
+| 8 | A pickup leg's slot belongs to the leg's farm, matches the type, is active and future (FR-49/51, Q22); a delivery leg has none (Q39) | `sp_place_order` | `SLOT_INVALID` / `SLOT_TYPE_MISMATCH`; a placed delivery leg reads `slot_id IS NULL` |
 | 9 | Fee and unit price are snapshots (BR-15/16) | `sp_place_order` writes both; no update path | edit price/fee afterwards → placed leg unchanged |
 | 10 | Delivery requires an address (BR-10) | `CHECK (fulfillment = 'pickup' OR delivery_address IS NOT NULL)` | refused insert |
 | 11 | One payment per leg (FR-55) | `UNIQUE (seller_order_id)` + `sp_place_order` | 1:1 rows |
@@ -446,7 +446,7 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 | Q18 | no total/subtotal columns; `line_total` is derived only |
 | Q20 | `sp_place_order(… slots JSON …)`; cart read inside the procedure |
 | Q21 | `payments` has no `amount` |
-| Q22 | `slot_id NOT NULL`, `fee NOT NULL` |
+| Q22 | `fee NOT NULL` (0.00 on a delivery leg); `slot_id` is `NULL` on delivery since Q39 |
 | Q23 | revenue filter and date axis in the reporting views |
 | Q24 | `payments.status` transitions `unpaid → paid` on `delivered` (amended by Q33, which dropped `refunded`) |
 | Q25 | app grant = `SELECT` on the transactional tables + `EXECUTE` on procedures |

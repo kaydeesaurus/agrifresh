@@ -20,7 +20,7 @@ export default function SlotForm({ farms }) {
     setBusy(true);
     setError("");
     setFields({});
-    const body = Object.fromEntries(new FormData(formEl));
+    const body = { ...Object.fromEntries(new FormData(formEl)), type: "pickup" };
     const res = await fetch("/api/slots", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -68,14 +68,9 @@ export default function SlotForm({ farms }) {
       </label>
       {message("farmId")}
 
-      <label>
-        Type
-        <select name="type" defaultValue="pickup" style={input}>
-          <option value="pickup">Pickup</option>
-          <option value="delivery">Delivery</option>
-        </select>
-      </label>
-      {message("type")}
+      <p style={{ margin: "0 0 0.75rem" }}>
+        Pickup window — delivery orders need no window and go straight to the buyer&apos;s address.
+      </p>
 
       <label>
         Date

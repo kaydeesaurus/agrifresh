@@ -16,7 +16,7 @@ export default async function StaffSlotsPage() {
 
   return (
     <main>
-      <h1>Pickup and delivery windows</h1>
+      <h1>Pickup windows</h1>
 
       {farms.length === 0 ? (
         <p>No farm is linked to your account yet.</p>
@@ -32,7 +32,6 @@ export default async function StaffSlotsPage() {
           <thead>
             <tr>
               <th align="left">Farm</th>
-              <th align="left">Type</th>
               <th align="left">Date</th>
               <th align="left">Start</th>
               <th align="left">End</th>
@@ -44,7 +43,6 @@ export default async function StaffSlotsPage() {
             {slots.map((slot) => (
               <tr key={slot.id} style={{ borderTop: "1px solid #e3e9e0" }}>
                 <td>{slot.farm}</td>
-                <td>{slot.type === "delivery" ? "Delivery" : "Pickup"}</td>
                 <td>{slot.slot_date}</td>
                 <td>{slot.start_time.slice(0, 5)}</td>
                 <td>{slot.end_time.slice(0, 5)}</td>

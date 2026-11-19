@@ -43,7 +43,8 @@ export const GET = route(async (req) => {
 });
 
 // F2. Farmer or admin only. A farmer may only add a window to a farm they belong to; another
-// farm's id is 404, not 403, so the response never confirms the farm exists (FR-62).
+// farm's id is 404, not 403, so the response never confirms the farm exists (FR-62). Pickup only:
+// a delivery order books no window (Q39), so publishing one would create an unusable row.
 export const POST = route(async (req) => {
   const user = await requireRole("farmer", "admin");
   const body = await jsonBody(req);
@@ -59,7 +60,7 @@ export const POST = route(async (req) => {
 
   const fields = {};
   if (!Number.isInteger(farmId) || farmId < 1) fields.farmId = "Required.";
-  if (!["delivery", "pickup"].includes(type)) fields.type = "delivery or pickup.";
+  if (type !== "pickup") fields.type = "Pickup windows only; delivery goes to the address.";
   const day = new Date(`${slotDate}T00:00:00Z`);
   if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== slotDate) {
     fields.slotDate = "A real date as YYYY-MM-DD.";

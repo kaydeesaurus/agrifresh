@@ -15,8 +15,8 @@ export const GET = route(async () => {
 const REFUSALS = {
   EMPTY_CART: [409, "Your cart is empty."],
   INSUFFICIENT_STOCK: [409, "A product in your cart no longer has enough stock."],
-  SLOT_INVALID: [409, "Choose an available collection slot for every farm."],
-  SLOT_TYPE_MISMATCH: [409, "The chosen slot does not match how you want to receive the order."],
+  SLOT_INVALID: [409, "Choose an available pickup window for every farm."],
+  SLOT_TYPE_MISMATCH: [409, "The chosen window does not match how you want to receive the order."],
   PRODUCT_UNAVAILABLE: [409, "A product in your cart is no longer available. Remove it to continue."],
   DELIVERY_ADDRESS_REQUIRED: [400, "Enter a delivery address."],
 };
@@ -30,13 +30,13 @@ export const POST = route(async (req) => {
 
   const fulfillment = String(body.fulfillment ?? "");
   const address = String(body.deliveryAddress ?? "").trim();
-  const slots = body.slots;
+  // Pickup needs one window per farm; delivery books none and ignores anything sent here (Q39).
+  const slots = Array.isArray(body.slots) ? body.slots : [];
 
   const fields = {};
   if (!["delivery", "pickup"].includes(fulfillment)) fields.fulfillment = "Delivery or pickup.";
-  if (!Array.isArray(slots) || slots.some((s) => !Number.isInteger(Number(s?.farmId)) || !Number.isInteger(Number(s?.slotId)))) {
-    fields.slots = "One slot per farm.";
-  }
+  const slotsOk = slots.every((s) => Number.isInteger(Number(s?.farmId)) && Number.isInteger(Number(s?.slotId)));
+  if (fulfillment === "pickup" && (slots.length === 0 || !slotsOk)) fields.slots = "One pickup window per farm.";
   if (address.length > 255) fields.deliveryAddress = "Up to 255 characters.";
   if (Object.keys(fields).length) {
     throw new ApiError(400, "VALIDATION_ERROR", "Check the highlighted fields.", fields);
@@ -47,7 +47,7 @@ export const POST = route(async (req) => {
 
   const conn = await db.getConnection();
   try {
-    const cleanSlots = slots.map((s) => ({ farmId: Number(s.farmId), slotId: Number(s.slotId) }));
+    const cleanSlots = fulfillment === "pickup" ? slots.map((s) => ({ farmId: Number(s.farmId), slotId: Number(s.slotId) })) : [];
     await conn.query("CALL sp_place_order(?, ?, ?, ?, @order_id)", [
       user.id,
       fulfillment,

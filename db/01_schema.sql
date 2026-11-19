@@ -136,7 +136,9 @@ CREATE TABLE seller_orders (
   farm_id    BIGINT UNSIGNED NOT NULL,
   status     ENUM('pending','confirmed','preparing','ready','delivered','rejected','cancelled')
              NOT NULL DEFAULT 'pending',
-  slot_id    BIGINT UNSIGNED NOT NULL,
+  -- NULL on a delivery leg: delivery goes straight to the address and books no window (Q39).
+  -- Pickup legs still carry their window and its snapshotted fee.
+  slot_id    BIGINT UNSIGNED NULL,
   fee        DECIMAL(10,2)   NOT NULL,
   created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

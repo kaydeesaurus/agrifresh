@@ -87,9 +87,9 @@ SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `
 | ID | Rule | Label | Basis |
 |---|---|---|---|
 | CV-34 | Synthetic data only. No real names, emails or phone numbers; no production data at any point. | Approved | NFR-14, CN-13 |
-| CV-35 | Seed volume: 10 farms × 40 products (~400), ~5k customers, ~20k orders, ~30k legs, ~60k order items, 30 days of slots per farm, both fulfillment types. | Approved | M1, FR-75, Q26 |
+| CV-35 | Seed volume: 10 farms × 40 products (~400), ~5k customers, ~20k orders, ~30k legs, ~60k order items, 30 days of pickup windows per farm (the delivery rows stay as history from before Q39). | Approved | M1, FR-75, Q26, Q39 |
 | CV-36 | Seed is deterministic: same run produces the same row counts, so a benchmark can be repeated and quoted honestly. | Proposed default | FR-73 |
-| CV-37 | Slots always roll 30 days forward; a demo must never fail because `slot_id NOT NULL` has nothing to point at. | Approved | Q22 |
+| CV-37 | Pickup windows always roll 30 days forward; a demo must never fail because a pickup order has no window to point at (delivery needs none, Q39). | Approved | Q22, Q39 |
 | CV-38 | Seed statuses and dates are mixed deliberately: every report and filter has non-trivial data, including at least one rejected and one cancelled leg. | Approved intent | FR-65, Q23 |
 | CV-39 | `.env` and database dumps are never committed. Seed scripts contain no credentials. | Approved | NFR-16 |
 
