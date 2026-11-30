@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { SiteFooter, SiteHeader } from "../site-chrome";
+import StatusChip from "../status-chip";
+import { slotWindow, when } from "@/lib/datetime";
 import { money, toCents } from "@/lib/money";
 
 // S5. The per-farm split is the leg model made visible: two farms means two fees, two statuses and,
@@ -109,167 +112,286 @@ export default function CheckoutPage() {
 
   if (order) {
     return (
-      <main>
-        <h1>Order {order.reference}</h1>
-        <p>
-          Order placed. Nothing is sent by email or SMS — keep the reference for updates.
-        </p>
-        <p>Placed {order.createdAt} · {order.legs.length} leg{order.legs.length === 1 ? "" : "s"} · ₱{order.total}</p>
-        {order.legs.map((leg) => (
-          <section key={leg.id} style={{ border: "1px solid #d8e0d5", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-            <h2 style={{ fontSize: "1rem", margin: "0 0 4px" }}>{leg.farm.name}</h2>
-            <p style={{ margin: 0 }}>
-              Status {leg.status} · Fee ₱{leg.fee} · Total ₱{leg.total}
+      <div className="app-page">
+        <SiteHeader signedIn current="orders" />
+        <main id="main" className="wrap page-main">
+          <div className="page-head">
+            <p className="eyebrow">Order placed</p>
+            <h1>{order.reference}</h1>
+            <p className="page-lede">
+              Placed {when(order.createdAt, { dateOnly: true })} · {order.legs.length} leg
+              {order.legs.length === 1 ? "" : "s"} · {money(toCents(order.total))}
             </p>
-          </section>
-        ))}
-        <p>
-          <Link href="/">Back to the catalog</Link>
-        </p>
-      </main>
+          </div>
+
+          <p className="notice" role="status">
+            Order placed. Nothing is sent by email or SMS — keep the reference for updates.
+          </p>
+
+          <div className="stack">
+            {order.legs.map((leg) => (
+              <section className="panel" key={leg.id}>
+                <div className="panel-head">
+                  <h2 className="panel-title">{leg.farm.name}</h2>
+                  <StatusChip status={leg.status} />
+                </div>
+                <div className="panel-foot">
+                  <span className="muted">Fee {money(toCents(leg.fee))}</span>
+                  <strong className="num">Leg total {money(toCents(leg.total))}</strong>
+                </div>
+              </section>
+            ))}
+
+            <p className="row">
+              <Link className="btn btn-primary" href="/orders">
+                View your orders
+              </Link>
+              <Link className="btn btn-secondary" href="/">
+                Back to the catalog
+              </Link>
+            </p>
+          </div>
+        </main>
+        <SiteFooter signedIn />
+      </div>
     );
   }
 
+  const shell = (children) => (
+    <div className="app-page">
+      <SiteHeader signedIn current="cart" />
+      <main id="main" className="wrap page-main">
+        <div className="page-head">
+          <h1>Checkout</h1>
+        </div>
+        {children}
+      </main>
+      <SiteFooter signedIn />
+    </div>
+  );
+
   // A 403 (a farmer or admin opening checkout) or a 500 also leaves cart null, so the message
   // replaces the spinner instead of waiting forever.
-  if (!cart) return <main><p role="alert">{error || "Loading…"}</p></main>;
-  if (cart.items.length === 0) {
-    return (
-      <main>
-        <h1>Checkout</h1>
-        <p>
-          Your cart is empty. <Link href="/">Browse the catalog</Link>.
+  if (!cart) {
+    return shell(
+      error ? (
+        <p className="alert" role="alert">
+          {error}
         </p>
-      </main>
+      ) : (
+        <p className="muted">Loading checkout…</p>
+      ),
+    );
+  }
+  if (cart.items.length === 0) {
+    return shell(
+      <div className="empty">
+        <h2>Your cart is empty</h2>
+        <p>Browse the catalog and add produce before checking out.</p>
+        <Link className="btn btn-primary" href="/">
+          Browse the catalog
+        </Link>
+      </div>,
     );
   }
 
   return (
-    <main>
-      <h1>Checkout</h1>
-      {error && <p role="alert">{error}</p>}
+    <div className="app-page">
+      <SiteHeader signedIn cartCount={cart.items.length} current="cart" />
+      <main id="main" className="wrap page-main">
+        <div className="page-head">
+          <h1>Checkout</h1>
+          <p className="page-lede">
+            Choose how you receive the order, then place it. Cash is paid on delivery or pickup.
+          </p>
+        </div>
 
-      <form onSubmit={place} style={{ display: "grid", gap: 16 }}>
-        <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0 }}>
-          <legend>
-            <strong>How do you want to receive your order?</strong>
-          </legend>
-          <label style={{ marginRight: 16 }}>
-            <input
-              type="radio"
-              name="fulfillment"
-              value="delivery"
-              checked={fulfillment === "delivery"}
-              onChange={() => {
-                setFulfillment("delivery");
-                setPicked({});
-              }}
-            />{" "}
-            Delivery
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="fulfillment"
-              value="pickup"
-              checked={fulfillment === "pickup"}
-              onChange={() => {
-                setFulfillment("pickup");
-                setPicked({});
-              }}
-            />{" "}
-            Farm pickup
-          </label>
-        </fieldset>
-
-        {fulfillment === "delivery" && (
-          <label>
-            Delivery address *
-            <br />
-            <input
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              maxLength={255}
-              size={48}
-              required
-            />
-          </label>
-        )}
-
-        {fulfillment !== "" && farms.length > 1 && (
-          <p>
-            This order comes from {farms.length} farms.{" "}
-            {fulfillment === "pickup"
-              ? "Each farm has its own window, fee and status."
-              : "Each farm delivers its own part; all of it goes to the address above."}
+        {error && (
+          <p className="alert" role="alert">
+            {error}
           </p>
         )}
 
-        {fulfillment !== "" &&
-          farms.map((farm) => {
-            const lines = cart.items.filter((item) => item.farm.id === farm.id);
-            const row = slotOf(farm.id);
-            return (
-              <section key={farm.id} style={{ border: "1px solid #d8e0d5", borderRadius: 8, padding: 12 }}>
-                <h2 style={{ fontSize: "1rem", margin: "0 0 8px" }}>{farm.name}</h2>
-                <ul style={{ margin: "0 0 8px", paddingLeft: 18 }}>
-                  {lines.map((item) => (
-                    <li key={item.productId}>
-                      {item.name} {item.qty} {item.unit} — ₱{item.lineTotal}
-                    </li>
-                  ))}
-                </ul>
-                {fulfillment === "delivery" ? (
-                  <p style={{ margin: 0 }}>Delivered by this farm to your address. No delivery fee.</p>
-                ) : (slots[farm.id] ?? []).length === 0 ? (
-                  <p role="alert">No pickup slots for this farm right now.</p>
-                ) : (
-                  <label>
-                    Collection schedule
-                    <br />
-                    <select
-                      value={picked[farm.id] ?? ""}
-                      onChange={(event) => setPicked((prev) => ({ ...prev, [farm.id]: event.target.value }))}
-                      required
-                    >
-                      {(slots[farm.id] ?? []).map((slot) => (
-                        <option key={slot.id} value={slot.id}>
-                          {slot.slotDate} {slot.startTime.slice(0, 5)}–{slot.endTime.slice(0, 5)} · ₱{slot.fee}
-                        </option>
+        <div className="checkout-layout">
+          <form id="checkout-form" className="checkout-form" onSubmit={place}>
+            <fieldset className="fieldset" disabled={busy}>
+              <legend>How do you want to receive your order?</legend>
+              <div className="radio-cards">
+                <label className="radio-card">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    value="delivery"
+                    checked={fulfillment === "delivery"}
+                    onChange={() => {
+                      setFulfillment("delivery");
+                      setPicked({});
+                    }}
+                  />
+                  <span>
+                    <strong>Delivery</strong>
+                    <span className="radio-hint">Each farm delivers its part to your address.</span>
+                  </span>
+                </label>
+                <label className="radio-card">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    value="pickup"
+                    checked={fulfillment === "pickup"}
+                    onChange={() => {
+                      setFulfillment("pickup");
+                      setPicked({});
+                    }}
+                  />
+                  <span>
+                    <strong>Farm pickup</strong>
+                    <span className="radio-hint">Collect from each farm in its own window.</span>
+                  </span>
+                </label>
+              </div>
+              <p className="field-hint">Changing this clears your chosen pickup windows.</p>
+            </fieldset>
+
+            {fulfillment === "delivery" && (
+              <label className="field">
+                <span className="field-label">Delivery address *</span>
+                <input
+                  className="input"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  maxLength={255}
+                  required
+                  aria-required="true"
+                  autoComplete="street-address"
+                />
+              </label>
+            )}
+
+            {fulfillment !== "" && farms.length > 1 && (
+              <p className="notice">
+                This order comes from {farms.length} farms.{" "}
+                {fulfillment === "pickup"
+                  ? "Each farm has its own window, fee and status."
+                  : "Each farm delivers its own part; all of it goes to the address above."}
+              </p>
+            )}
+
+            {fulfillment !== "" &&
+              farms.map((farm) => {
+                const lines = cart.items.filter((item) => item.farm.id === farm.id);
+                const row = slotOf(farm.id);
+                return (
+                  <section className="panel" key={farm.id} aria-labelledby={`leg-${farm.id}`}>
+                    <h2 className="panel-title" id={`leg-${farm.id}`}>
+                      {farm.name}
+                    </h2>
+                    <ul className="lines">
+                      {lines.map((item) => (
+                        <li className="line" key={item.productId}>
+                          <p className="line-name">
+                            {item.name} · {item.qty} {item.unit}
+                          </p>
+                          <p className="line-total num">{money(toCents(item.lineTotal))}</p>
+                        </li>
                       ))}
-                    </select>
-                  </label>
-                )}
+                    </ul>
+
+                    {fulfillment === "delivery" ? (
+                      <p className="muted small">Delivered by this farm to your address. No delivery fee.</p>
+                    ) : (slots[farm.id] ?? []).length === 0 ? (
+                      <p className="alert" role="alert">
+                        {farm.name} has no pickup windows in the next 30 days.
+                      </p>
+                    ) : (
+                      <label className="field">
+                        <span className="field-label">Collection schedule</span>
+                        <select
+                          className="input"
+                          value={picked[farm.id] ?? ""}
+                          onChange={(event) =>
+                            setPicked((prev) => ({ ...prev, [farm.id]: event.target.value }))
+                          }
+                          required
+                          aria-required="true"
+                        >
+                          {(slots[farm.id] ?? []).map((slot) => (
+                            <option key={slot.id} value={slot.id}>
+                              {slotWindow(slot.slotDate, slot.startTime, slot.endTime)} ·{" "}
+                              {money(toCents(slot.fee))}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="field-hint">Times are the farm&apos;s local time.</span>
+                      </label>
+                    )}
+
+                    {fulfillment === "pickup" && (
+                      <div className="panel-foot">
+                        <span className="muted">Pickup fee</span>
+                        <strong className="num">{row ? money(toCents(row.fee)) : "—"}</strong>
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+          </form>
+
+          <aside className="summary" aria-labelledby="checkout-summary">
+            <h2 id="checkout-summary">
+              Your order <span className="muted small">· {farms.length} farm{farms.length === 1 ? "" : "s"}</span>
+            </h2>
+
+            {farms.map((farm) => (
+              <div className="summary-group" key={farm.id}>
+                <h3>{farm.name}</h3>
+                <ul className="lines">
+                  {cart.items
+                    .filter((item) => item.farm.id === farm.id)
+                    .map((item) => (
+                      <li className="line" key={item.productId}>
+                        <p className="line-name">
+                          {item.name} · {item.qty} {item.unit}
+                        </p>
+                        <p className="line-total num">{money(toCents(item.lineTotal))}</p>
+                      </li>
+                    ))}
+                </ul>
                 {fulfillment === "pickup" && (
-                  <p style={{ margin: "8px 0 0" }}>Fee {row ? `₱${row.fee}` : "—"}</p>
+                  <p className="summary-line muted small">
+                    <span>Pickup fee</span>
+                    <span className="num">{slotOf(farm.id) ? money(toCents(slotOf(farm.id).fee)) : "—"}</span>
+                  </p>
                 )}
-              </section>
-            );
-          })}
+              </div>
+            ))}
 
-        <section style={{ background: "#f4f7f2", borderRadius: 8, padding: 12 }}>
-          <p style={{ display: "flex", justifyContent: "space-between", margin: "0 0 4px" }}>
-            <span>Items</span>
-            <span>₱{cart.total}</span>
-          </p>
-          <p style={{ display: "flex", justifyContent: "space-between", margin: "0 0 4px" }}>
-            <span>Fees</span>
-            <span>{money(feesCents)}</span>
-          </p>
-          <p style={{ display: "flex", justifyContent: "space-between", margin: "8px 0", fontSize: "1.1rem" }}>
-            <strong>Total</strong>
-            <strong>{money(totalCents)}</strong>
-          </p>
-          <p style={{ margin: 0 }}>Payment: Cash on Delivery (paid when a leg arrives)</p>
-        </section>
+            <p className="summary-line">
+              <span>Items</span>
+              <span className="num">{money(toCents(cart.total))}</span>
+            </p>
+            <p className="summary-line">
+              <span>Fees</span>
+              <span className="num">{money(feesCents)}</span>
+            </p>
+            <p className="summary-line summary-total">
+              <span>Total</span>
+              <span className="num" aria-label={`Total ${money(totalCents)}`}>
+                {money(totalCents)}
+              </span>
+            </p>
+            <p className="muted small">Cash on delivery. Pay the farmer when you receive this leg.</p>
 
-        <p>
-          <button type="submit" disabled={busy || !ready}>
-            {busy ? "Placing order…" : "Place order"}
-          </button>{" "}
-          <Link href="/cart">Back to cart</Link>
-        </p>
-      </form>
-    </main>
+            <button className="btn btn-primary" type="submit" form="checkout-form" disabled={busy || !ready}>
+              {busy ? "Placing order…" : "Place order"}
+            </button>
+            <Link className="btn btn-secondary" href="/cart">
+              Back to cart
+            </Link>
+          </aside>
+        </div>
+      </main>
+      <SiteFooter signedIn />
+    </div>
   );
 }

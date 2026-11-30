@@ -7,5 +7,5 @@ export default function SignOut() {
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.href = "/";
   }
-  return <button onClick={signOut}>Sign out</button>;
+  return <button type="button" onClick={signOut}>Sign out</button>;
 }

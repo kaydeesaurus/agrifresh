@@ -9,6 +9,7 @@ export default function LegAction({ legId, to, label, danger = false }) {
   const router = useRouter();
   const [state, setState] = useState("idle");
   const [error, setError] = useState("");
+  const [announcement, setAnnouncement] = useState("");
 
   async function send() {
     setState("busy");
@@ -34,24 +35,29 @@ export default function LegAction({ legId, to, label, danger = false }) {
       return;
     }
     setState("done");
+    // DESIGN.md §12: the change is announced, not only shown ("Leg status updated to Confirmed").
+    setAnnouncement(`Leg status updated to ${to}.`);
     router.refresh();
   }
 
   return (
-    <span style={{ display: "inline-grid", gap: 4 }}>
+    <span className="row">
       <button
         type="button"
         onClick={send}
         disabled={state !== "idle"}
-        style={danger ? { borderColor: "#a3271f", color: "#a3271f" } : undefined}
+        className={`btn ${danger ? "btn-danger" : "btn-secondary"}`}
       >
         {state === "busy" ? "Working…" : state === "done" ? "Updated" : label}
       </button>
       {error && (
-        <span role="alert" style={{ color: "#a3271f", fontSize: "0.85em" }}>
+        <span role="alert" className="field-error">
           {error}
         </span>
       )}
+      <span className="sr-only" role="status">
+        {announcement}
+      </span>
     </span>
   );
 }

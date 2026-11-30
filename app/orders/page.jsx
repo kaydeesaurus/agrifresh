@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import SignOut from "../sign-out";
+import { SiteFooter, SiteHeader } from "../site-chrome";
 import StatusChip from "../status-chip";
 import { currentUser } from "@/lib/auth";
 import { listOrders } from "@/lib/legs";
+import { when } from "@/lib/datetime";
 import { money, toCents } from "@/lib/money";
 
 // S6. The customer's own orders, newest first. The roll-up is a list of legs, never a stored
@@ -15,58 +16,52 @@ export default async function OrdersPage() {
   const orders = await listOrders(user);
 
   return (
-    <main>
-      <header
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 12,
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          borderBottom: "1px solid #d8e0d5",
-          paddingBottom: 8,
-        }}
-      >
-        <nav style={{ display: "flex", gap: 12 }}>
-          <Link href="/">Catalog</Link>
-        </nav>
-        <span>
-          {user.full_name} ({user.role}) · <SignOut />
-        </span>
-      </header>
+    <div className="app-page">
+      <SiteHeader user={user} current="orders" />
+      <main id="main" className="wrap page-main">
+        <div className="page-head">
+          <h1>Your orders</h1>
+          <p className="page-lede">This page doesn&apos;t update by itself. Reload to see new statuses.</p>
+        </div>
 
-      <h1>Your orders</h1>
-      {orders.length === 0 ? (
-        <p>
-          No orders yet. <Link href="/">Start one from the catalog.</Link>
-        </p>
-      ) : (
-        <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: 12 }}>
-          {orders.map((order) => (
-            <li
-              key={order.id}
-              style={{ border: "1px solid #d8e0d5", borderRadius: 8, padding: 12, display: "grid", gap: 8 }}
-            >
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between" }}>
-                <Link href={`/orders/${order.id}`}>
-                  <strong>{order.reference}</strong>
-                </Link>
-                <span>
-                  {String(order.createdAt).slice(0, 16)} · {order.fulfillment}
-                </span>
-                <strong>{money(toCents(order.total))}</strong>
-              </div>
-              <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: 12 }}>
-                {order.legs.map((leg) => (
-                  <li key={leg.id} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                    {leg.farm.name} <StatusChip status={leg.status} /> {money(toCents(leg.total))}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
+        {orders.length === 0 ? (
+          <div className="empty">
+            <h2>No orders yet</h2>
+            <p>Start one from the catalog and it will appear here.</p>
+            <Link className="btn btn-primary" href="/">
+              Browse the catalog
+            </Link>
+          </div>
+        ) : (
+          <ul className="orders-list">
+            {orders.map((order) => (
+              <li className="panel" key={order.id}>
+                <div className="order-head">
+                  <div>
+                    <Link className="order-ref" href={`/orders/${order.id}`}>
+                      {order.reference}
+                    </Link>
+                    <span className="order-meta">
+                      {when(order.createdAt)} · {order.fulfillment}
+                    </span>
+                  </div>
+                  <strong className="num">{money(toCents(order.total))}</strong>
+                </div>
+                <ul className="leg-chips">
+                  {order.legs.map((leg) => (
+                    <li key={leg.id}>
+                      <span>{leg.farm.name}</span>
+                      <StatusChip status={leg.status} />
+                      <span className="num">{money(toCents(leg.total))}</span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+      <SiteFooter user={user} />
+    </div>
   );
 }

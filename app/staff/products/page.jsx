@@ -23,15 +23,23 @@ export default async function StaffProductsPage({ searchParams }) {
 
   return (
     <main>
-      <h1>Products</h1>
-      <p>
-        <Link href="/staff/products/new">Add a product</Link>
-      </p>
+      <div className="page-head page-head-wide">
+        <div className="spread">
+          <div>
+            <h1>Products</h1>
+            <p className="page-lede">Active products appear in the catalog.</p>
+          </div>
+          <Link className="btn btn-primary" href="/staff/products/new">
+            Add a product
+          </Link>
+        </div>
+      </div>
 
-      <nav style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 16 }}>
+      <nav className="chips mb-16" aria-label="Product status">
         {SHOWS.map(([value, label]) => (
           <Link
             key={value}
+            className="chip"
             href={`/staff/products?show=${value}`}
             aria-current={show === value ? "page" : undefined}
           >
@@ -41,36 +49,49 @@ export default async function StaffProductsPage({ searchParams }) {
       </nav>
 
       {products.length === 0 ? (
-        <p>No products in this list.</p>
+        <div className="empty">
+          <h2>No products in this list</h2>
+          <p>Add a product, or switch to another status filter.</p>
+        </div>
       ) : (
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.95em" }}>
-          <thead>
-            <tr>
-              <th align="left">Product</th>
-              {user.role === "admin" && <th align="left">Farm</th>}
-              <th align="left">Category</th>
-              <th align="left">Unit</th>
-              <th align="right">Price</th>
-              <th align="right">Stock</th>
-              <th align="left">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {products.map((product) => (
-              <tr key={product.id} style={{ borderTop: "1px solid #e3e9e0" }}>
-                <td>
-                  <Link href={`/staff/products/${product.id}`}>{product.name}</Link>
-                </td>
-                {user.role === "admin" && <td>{product.farm.name}</td>}
-                <td>{product.category?.name ?? "—"}</td>
-                <td>{product.unit}</td>
-                <td align="right">{money(toCents(product.price))}</td>
-                <td align="right">{product.stockQty}</td>
-                <td>{product.isActive ? "Active" : "Retired"}</td>
+        <div className="table-wrap">
+          <table className="table" aria-label="Products">
+            <thead>
+              <tr>
+                <th scope="col">Product</th>
+                {user.role === "admin" && <th scope="col">Farm</th>}
+                <th scope="col">Category</th>
+                <th scope="col">Unit</th>
+                <th scope="col" className="num">
+                  Price
+                </th>
+                <th scope="col" className="num">
+                  Stock
+                </th>
+                <th scope="col">Status</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {products.map((product) => (
+                <tr key={product.id}>
+                  <td data-label="Product">
+                    <Link href={`/staff/products/${product.id}`}>{product.name}</Link>
+                  </td>
+                  {user.role === "admin" && <td data-label="Farm">{product.farm.name}</td>}
+                  <td data-label="Category">{product.category?.name ?? "—"}</td>
+                  <td data-label="Unit">{product.unit}</td>
+                  <td className="num" data-label="Price">
+                    {money(toCents(product.price))}
+                  </td>
+                  <td className="num" data-label="Stock">
+                    {product.stockQty}
+                  </td>
+                  <td data-label="Status">{product.isActive ? "Active" : "Retired"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </main>
   );

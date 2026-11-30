@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { SiteFooter, SiteHeader } from "../site-chrome";
+import { money, toCents } from "@/lib/money";
 
 // S4. The cart is farm-grouped because one farm becomes one leg with its own schedule and fee.
 export default function CartPage() {
@@ -55,27 +57,48 @@ export default function CartPage() {
     setCart(body);
   }
 
-  if (error && !cart) {
-    return (
-      <main>
-        <h1>Your cart</h1>
-        <p role="alert">{error}</p>
-        <p>
-          <Link href="/">Back to the catalog</Link>
-        </p>
+  const shell = (children, cartCount = 0) => (
+    <div className="app-page">
+      <SiteHeader signedIn cartCount={cartCount} current="cart" />
+      <main id="main" className="wrap page-main">
+        <div className="page-head">
+          <h1>Your cart</h1>
+          <p className="page-lede">
+            Prices and totals are recalculated when you place the order. Items are not reserved
+            until then.
+          </p>
+        </div>
+        {children}
       </main>
+      <SiteFooter signedIn />
+    </div>
+  );
+
+  if (error && !cart) {
+    return shell(
+      <>
+        <p className="alert" role="alert">
+          {error}
+        </p>
+        <p>
+          <Link className="btn btn-secondary" href="/">
+            Back to the catalog
+          </Link>
+        </p>
+      </>,
     );
   }
-  if (!cart) return <main><p>Loading…</p></main>;
+  if (!cart) return shell(<p className="muted">Loading your cart…</p>);
 
   if (cart.items.length === 0) {
-    return (
-      <main>
-        <h1>Your cart</h1>
-        <p>
-          Your cart is empty. <Link href="/">Browse the catalog</Link>.
-        </p>
-      </main>
+    return shell(
+      <div className="empty">
+        <h2>Your cart is empty</h2>
+        <p>Browse the catalog and add produce from a Leyte farm.</p>
+        <Link className="btn btn-primary" href="/">
+          Browse the catalog
+        </Link>
+      </div>,
     );
   }
 
@@ -86,61 +109,99 @@ export default function CartPage() {
     }, {}),
   );
 
-  return (
-    <main>
-      <h1>Your cart</h1>
-      {error && <p role="alert">{error}</p>}
+  return shell(
+    <>
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
 
-      {groups.map(({ farm, items }) => (
-        <section key={farm.id} style={{ border: "1px solid #d8e0d5", borderRadius: 8, padding: 12, marginBottom: 12 }}>
-          <h2 style={{ fontSize: "1rem", margin: "0 0 8px" }}>{farm.name}</h2>
-          {items.map((item) => (
-            <div
-              key={item.productId}
-              style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", padding: "6px 0" }}
-            >
-              <span style={{ flex: "1 1 12rem" }}>
-                {item.name} <small>(₱{item.unitPrice}/{item.unit})</small>
-              </span>
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <button
-                  type="button"
-                  onClick={() => send(`/api/cart/items/${item.productId}`, "PATCH", { qty: item.qty - 1 })}
-                  disabled={busy || item.qty <= 1}
-                >
-                  −
-                </button>
-                <span aria-live="polite">{item.qty}</span>
-                <button
-                  type="button"
-                  onClick={() => send(`/api/cart/items/${item.productId}`, "PATCH", { qty: item.qty + 1 })}
-                  disabled={busy || item.qty >= item.stockQty}
-                >
-                  +
-                </button>
-              </span>
-              <span style={{ minWidth: "5rem", textAlign: "right" }}>₱{item.lineTotal}</span>
-              <button
-                type="button"
-                onClick={() => send(`/api/cart/items/${item.productId}`, "DELETE")}
-                disabled={busy}
-              >
-                Remove
-              </button>
-            </div>
+      <div className="cart-layout">
+        <div className="stack" aria-busy={busy}>
+          {groups.map(({ farm, items }) => (
+            <section className="panel" key={farm.id} aria-labelledby={`farm-${farm.id}`}>
+              <h2 className="panel-title" id={`farm-${farm.id}`}>
+                {farm.name}
+              </h2>
+              <ul className="lines">
+                {items.map((item) => (
+                  <li className="cart-line" key={item.productId}>
+                    <div className="line-main">
+                      <p className="line-name">{item.name}</p>
+                      <p className="line-meta">
+                        {money(toCents(item.unitPrice))} / {item.unit}
+                      </p>
+                    </div>
+                    <div
+                      className="stepper"
+                      role="group"
+                      aria-label={`${item.name} quantity, 1 to ${item.stockQty}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          send(`/api/cart/items/${item.productId}`, "PATCH", { qty: item.qty - 1 })
+                        }
+                        disabled={busy || item.qty <= 1}
+                        aria-label={`Decrease ${item.name} quantity`}
+                      >
+                        −
+                      </button>
+                      <output aria-live="polite">{item.qty}</output>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          send(`/api/cart/items/${item.productId}`, "PATCH", { qty: item.qty + 1 })
+                        }
+                        disabled={busy || item.qty >= item.stockQty}
+                        aria-label={`Increase ${item.name} quantity`}
+                      >
+                        +
+                      </button>
+                    </div>
+                    <p className="line-sum">{money(toCents(item.lineTotal))}</p>
+                    <button
+                      type="button"
+                      className="btn btn-quiet"
+                      onClick={() => send(`/api/cart/items/${item.productId}`, "DELETE")}
+                      disabled={busy}
+                      aria-label={`Remove ${item.name}`}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </section>
-      ))}
+        </div>
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
-        <p style={{ fontSize: "1.1rem" }}>
-          <strong>Total ₱{cart.total}</strong>
-        </p>
-        <p style={{ display: "flex", gap: 12 }}>
-          <Link href="/">Keep shopping</Link>
-          <Link href="/checkout">Proceed to checkout</Link>
-        </p>
+        <aside className="summary" aria-labelledby="cart-summary">
+          <h2 id="cart-summary">Summary</h2>
+          <p className="summary-line">
+            <span>Items</span>
+            <span className="num">
+              {cart.items.length} line{cart.items.length === 1 ? "" : "s"} · {groups.length} farm
+              {groups.length === 1 ? "" : "s"}
+            </span>
+          </p>
+          <p className="summary-line summary-total">
+            <span>Total</span>
+            <span className="num" aria-label={`Total ${money(toCents(cart.total))}`}>
+              {money(toCents(cart.total))}
+            </span>
+          </p>
+          <p className="muted small">Cash on delivery. Pay each farmer when the leg arrives.</p>
+          <Link className="btn btn-primary" href="/checkout">
+            Proceed to checkout
+          </Link>
+          <Link className="btn btn-secondary" href="/">
+            Keep shopping
+          </Link>
+        </aside>
       </div>
-    </main>
+    </>,
+    cart.items.length,
   );
 }

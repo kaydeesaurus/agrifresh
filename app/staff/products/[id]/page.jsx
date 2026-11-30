@@ -18,10 +18,12 @@ export default async function StaffProductPage({ params }) {
 
   return (
     <main>
-      <nav style={{ marginBottom: 8 }}>
+      <nav className="breadcrumb" aria-label="Breadcrumb">
         <Link href="/staff/products">← Products</Link>
       </nav>
-      <h1>{editing ? product.name : "New product"}</h1>
+      <div className="page-head">
+        <h1>{editing ? product.name : "New product"}</h1>
+      </div>
       <ProductForm
         product={product}
         farms={await listFarmChoices(user)}

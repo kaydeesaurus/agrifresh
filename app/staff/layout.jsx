@@ -1,32 +1,41 @@
 import Link from "next/link";
+import SignOut from "../sign-out";
+import StaffNav from "./staff-nav";
+import { currentUser } from "@/lib/auth";
+import { pendingLegCount } from "@/lib/legs";
 
-// C2. The staff shell. Links appear as their screens land; each page does its own sign-in
-// redirect, so the shell holds no session state.
-export default function StaffLayout({ children }) {
+// C2. The staff shell: a left rail at desktop, top tabs below 1024. Each page does its own sign-in
+// redirect; the rail only names whoever the session already holds.
+export default async function StaffLayout({ children }) {
+  const user = await currentUser();
+  const pending = user && user.role !== "customer" ? await pendingLegCount(user) : 0;
+
   return (
-    <>
-      <header
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 12,
-          alignItems: "baseline",
-          justifyContent: "space-between",
-          borderBottom: "1px solid #d8e0d5",
-          paddingBottom: 8,
-          marginBottom: 16,
-        }}
-      >
-        <nav style={{ display: "flex", gap: 12 }}>
-          <Link href="/staff/legs">Legs</Link>
-          <Link href="/staff/products">Products</Link>
-          <Link href="/staff/slots">Slots</Link>
-          <Link href="/staff/reports">Reports</Link>
-          <Link href="/">Catalog</Link>
-        </nav>
-        <strong>AgriFresh ▸ Staff</strong>
-      </header>
-      {children}
-    </>
+    <div className="app-page">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+      <div className="staff-shell">
+        <aside className="staff-rail">
+          <Link href="/" className="brand">
+            AgriFresh
+          </Link>
+          <StaffNav pending={pending} />
+          <p className="staff-note">Staff workspace</p>
+          {user && (
+            <div className="staff-user">
+              <span>{user.full_name}</span>
+              <span className="muted small">{user.role}</span>
+              <span className="sign-out">
+                <SignOut />
+              </span>
+            </div>
+          )}
+        </aside>
+        <div className="staff-main" id="main">
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }

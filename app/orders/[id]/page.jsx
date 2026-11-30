@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { SiteFooter, SiteHeader } from "../../site-chrome";
 import LegAction from "../../leg-action";
 import StatusChip from "../../status-chip";
 import { currentUser } from "@/lib/auth";
 import { getOrder } from "@/lib/legs";
+import { iso, slotWindow, when } from "@/lib/datetime";
 import { money, toCents } from "@/lib/money";
 
 // S7. One card per leg: as-ordered prices, its own fee (and its pickup window when it has one), its
@@ -17,88 +19,97 @@ export default async function OrderPage({ params }) {
   if (!order) notFound();
 
   return (
-    <main>
-      <nav style={{ display: "flex", gap: 12, marginBottom: 8 }}>
-        <Link href="/orders">← Your orders</Link>
-        <Link href="/">Catalog</Link>
-      </nav>
+    <div className="app-page">
+      <SiteHeader user={user} current="orders" />
+      <main id="main" className="wrap page-main">
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <Link href="/orders">← Your orders</Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/">Catalog</Link>
+        </nav>
 
-      <h1>{order.reference}</h1>
-      <p style={{ marginTop: 0 }}>
-        Placed {String(order.createdAt).slice(0, 16)} · {order.fulfillment} · {money(toCents(order.total))}
-      </p>
-      {order.fulfillment === "delivery" && <p>Delivering to: {order.address}</p>}
+        <div className="page-head">
+          <h1>{order.reference}</h1>
+          <p className="page-lede">
+            Placed {when(order.createdAt, { dateOnly: true })} · {order.legs.length} leg
+            {order.legs.length === 1 ? "" : "s"} · {money(toCents(order.total))}
+          </p>
+          {order.fulfillment === "delivery" && (
+            <p className="muted small">Delivering to: {order.address}</p>
+          )}
+        </div>
 
-      <div style={{ display: "grid", gap: 12 }}>
-        {order.legs.map((leg) => (
-          <section
-            key={leg.id}
-            style={{ border: "1px solid #d8e0d5", borderRadius: 8, padding: 12, display: "grid", gap: 8 }}
-          >
-            <h2
-              style={{
-                margin: 0,
-                fontSize: "1.05rem",
-                display: "flex",
-                flexWrap: "wrap",
-                gap: 8,
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              {leg.farm.name} <StatusChip status={leg.status} />
-            </h2>
+        <div className="stack">
+          {order.legs.map((leg) => (
+            <section className="panel" key={leg.id} aria-labelledby={`leg-${leg.id}`}>
+              <div className="panel-head">
+                <h2 className="panel-title" id={`leg-${leg.id}`}>
+                  {leg.farm.name}
+                </h2>
+                <StatusChip status={leg.status} />
+              </div>
 
-            <p style={{ margin: 0 }}>
-              {leg.items.reduce((n, item) => n + item.qty, 0)} item(s) ·{" "}
-              {leg.slot
-                ? `Pickup · ${leg.slot.date} ${leg.slot.start.slice(0, 5)}–${leg.slot.end.slice(0, 5)}`
-                : "Delivery to your address"}{" "}
-              · Fee {money(toCents(leg.fee))}
-            </p>
-
-            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 2 }}>
-              {leg.items.map((item) => (
-                <li key={item.productId} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                  <span>
-                    {item.name} × {item.qty} <small>(price when ordered)</small>
-                  </span>
-                  <span>{money(toCents(item.lineTotal))}</span>
-                </li>
-              ))}
-            </ul>
-
-            <p style={{ margin: 0, display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "space-between" }}>
-              <span>
-                Payment:{" "}
-                {leg.payment.status === "paid"
-                  ? `Paid ${String(leg.payment.paidAt).slice(0, 10)}`
-                  : "Unpaid — cash on delivery"}
-              </span>
-              <strong>Leg total {money(toCents(leg.total))}</strong>
-            </p>
-
-            <p style={{ margin: 0, fontSize: "0.9em", color: "#4a5f45" }}>
-              {String(leg.createdAt).slice(0, 16)} Placed
-              {leg.history.map((h) => (
-                <span key={`${h.changedAt}-${h.to}`}>
-                  {" → "}
-                  {String(h.changedAt).slice(0, 16)} <span style={{ textTransform: "capitalize" }}>{h.to}</span> by{" "}
-                  {h.changedBy ?? "Direct SQL / outside the app"}
-                </span>
-              ))}
-            </p>
-
-            {user.role !== "customer" ? null : leg.status === "pending" ? (
-              <LegAction legId={leg.id} to="cancelled" label="Cancel this leg" danger />
-            ) : (
-              <p style={{ margin: 0, fontSize: "0.9em", color: "#6b6b6b" }}>
-                Only a pending leg can be cancelled.
+              <p className="muted small">
+                {leg.items.reduce((n, item) => n + item.qty, 0)} item
+                {leg.items.reduce((n, item) => n + item.qty, 0) === 1 ? "" : "s"} ·{" "}
+                {leg.slot ? (
+                  <>
+                    Pickup ·{" "}
+                    <time dateTime={iso(`${leg.slot.date} ${leg.slot.start}`)}>
+                      {slotWindow(leg.slot.date, leg.slot.start, leg.slot.end)}
+                    </time>
+                  </>
+                ) : (
+                  "Delivery to your address"
+                )}{" "}
+                · Fee {money(toCents(leg.fee))}
               </p>
-            )}
-          </section>
-        ))}
-      </div>
-    </main>
+
+              <ul className="lines">
+                {leg.items.map((item) => (
+                  <li className="line" key={item.productId}>
+                    <p className="line-name">
+                      {item.name} × {item.qty}
+                    </p>
+                    <p className="line-total num">{money(toCents(item.lineTotal))}</p>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small">Prices are the price when ordered.</p>
+
+              <div className="panel-foot">
+                <span>
+                  Payment:{" "}
+                  {leg.payment.status === "paid"
+                    ? `Paid ${when(leg.payment.paidAt, { dateOnly: true })}`
+                    : "Unpaid — cash on delivery"}
+                </span>
+                <strong className="num">Leg total {money(toCents(leg.total))}</strong>
+              </div>
+
+              <ol className="timeline">
+                <li>
+                  <time dateTime={iso(leg.createdAt)}>{when(leg.createdAt)}</time> Placed
+                </li>
+                {leg.history.map((h) => (
+                  <li key={`${h.changedAt}-${h.to}`}>
+                    <time dateTime={iso(h.changedAt)}>{when(h.changedAt)}</time>{" "}
+                    <span className="status-word">{h.to}</span> by{" "}
+                    {h.changedBy ?? "Direct SQL / outside the app"}
+                  </li>
+                ))}
+              </ol>
+
+              {user.role !== "customer" ? null : leg.status === "pending" ? (
+                <LegAction legId={leg.id} to="cancelled" label="Cancel this leg" danger />
+              ) : (
+                <p className="muted small">Only a pending leg can be cancelled.</p>
+              )}
+            </section>
+          ))}
+        </div>
+      </main>
+      <SiteFooter user={user} />
+    </div>
   );
 }

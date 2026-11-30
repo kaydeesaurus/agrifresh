@@ -4,11 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-const input = { display: "block", width: "100%", marginBottom: "0.75rem" };
-const alert = { color: "#a3271f", margin: "-0.5rem 0 0.75rem" };
-
 // S11's one form for create and edit. It sends only what P1/P2 document; the rules live in
 // lib/catalog.js, so a field message here is the route's message, not a second copy of the rule.
+// Required fields are marked in the label text and in aria-required (§12).
 export default function ProductForm({ product, farms, categories }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -57,21 +55,37 @@ export default function ProductForm({ product, farms, categories }) {
     router.refresh();
   }
 
+  const describedBy = (key) => (fields[key] ? `pf-${key}-error` : undefined);
+
   const message = (key) =>
     fields[key] && (
-      <p role="alert" style={alert}>
+      <span className="field-error" id={`pf-${key}-error`}>
         {fields[key]}
-      </p>
+      </span>
     );
 
   return (
-    <form onSubmit={submit} style={{ maxWidth: "32rem" }}>
-      <label>
-        Farm
+    <form onSubmit={submit} className="form">
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+
+      <label className="field">
+        <span className="field-label">{editing ? "Farm" : "Farm *"}</span>
         {editing ? (
-          <p style={{ margin: "0 0 0.75rem" }}>{product.farm.name}</p>
+          <span>{product.farm.name}</span>
         ) : (
-          <select name="farmId" defaultValue={farms[0]?.id} required style={input}>
+          <select
+            className="input"
+            id="pf-farmId"
+            name="farmId"
+            defaultValue={farms[0]?.id}
+            required
+            aria-required="true"
+            aria-describedby={describedBy("farmId")}
+          >
             {farms.map((farm) => (
               <option key={farm.id} value={farm.id}>
                 {farm.name}
@@ -79,57 +93,95 @@ export default function ProductForm({ product, farms, categories }) {
             ))}
           </select>
         )}
+        {message("farmId")}
       </label>
-      {message("farmId")}
 
-      <label>
-        Name
-        <input name="name" defaultValue={product?.name ?? ""} maxLength={150} required style={input} />
-      </label>
-      {message("name")}
-
-      <label>
-        Description
-        <textarea name="description" defaultValue={product?.description ?? ""} rows={3} style={input} />
-      </label>
-      {message("description")}
-
-      <label>
-        Unit
-        <input name="unit" defaultValue={product?.unit ?? ""} maxLength={20} placeholder="bundle" required style={input} />
-      </label>
-      {message("unit")}
-
-      <label>
-        Price (₱)
+      <label className="field">
+        <span className="field-label">Name *</span>
         <input
+          className="input"
+          id="pf-name"
+          name="name"
+          defaultValue={product?.name ?? ""}
+          maxLength={150}
+          required
+          aria-required="true"
+          aria-describedby={describedBy("name")}
+        />
+        {message("name")}
+      </label>
+
+      <label className="field">
+        <span className="field-label">Description</span>
+        <textarea
+          className="input"
+          id="pf-description"
+          name="description"
+          defaultValue={product?.description ?? ""}
+          rows={3}
+          aria-describedby={describedBy("description")}
+        />
+        {message("description")}
+      </label>
+
+      <label className="field">
+        <span className="field-label">Unit *</span>
+        <input
+          className="input"
+          id="pf-unit"
+          name="unit"
+          defaultValue={product?.unit ?? ""}
+          maxLength={20}
+          placeholder="bundle"
+          required
+          aria-required="true"
+          aria-describedby={describedBy("unit")}
+        />
+        {message("unit")}
+      </label>
+
+      <label className="field">
+        <span className="field-label">Price (₱) *</span>
+        <input
+          className="input"
+          id="pf-price"
           name="price"
           inputMode="decimal"
           defaultValue={product?.price ?? ""}
           placeholder="15.00"
           required
-          style={input}
+          aria-required="true"
+          aria-describedby={describedBy("price")}
         />
+        {message("price")}
       </label>
-      {message("price")}
 
-      <label>
-        Stock
+      <label className="field">
+        <span className="field-label">Stock *</span>
         <input
+          className="input"
+          id="pf-stockQty"
           name="stockQty"
           type="number"
           min={0}
           step={1}
           defaultValue={product?.stockQty ?? 0}
           required
-          style={input}
+          aria-required="true"
+          aria-describedby={describedBy("stockQty")}
         />
+        {message("stockQty")}
       </label>
-      {message("stockQty")}
 
-      <label>
-        Category
-        <select name="categoryId" defaultValue={product?.category?.id ?? ""} style={input}>
+      <label className="field">
+        <span className="field-label">Category</span>
+        <select
+          className="input"
+          id="pf-categoryId"
+          name="categoryId"
+          defaultValue={product?.category?.id ?? ""}
+          aria-describedby={describedBy("categoryId")}
+        >
           <option value="">No category</option>
           {categories.map((category) => (
             <option key={category.id} value={category.id}>
@@ -137,33 +189,42 @@ export default function ProductForm({ product, farms, categories }) {
             </option>
           ))}
         </select>
+        {message("categoryId")}
       </label>
-      {message("categoryId")}
 
-      <label>
-        Image URL
-        <input name="imageUrl" defaultValue={product?.imageUrl ?? ""} maxLength={255} style={input} />
+      <label className="field">
+        <span className="field-label">Image URL</span>
+        <input
+          className="input"
+          id="pf-imageUrl"
+          name="imageUrl"
+          defaultValue={product?.imageUrl ?? ""}
+          maxLength={255}
+          aria-describedby={describedBy("imageUrl")}
+        />
+        {message("imageUrl")}
       </label>
-      {message("imageUrl")}
 
       {editing && (
-        <label style={{ display: "block", marginBottom: "0.75rem" }}>
-          <input type="checkbox" name="isActive" defaultChecked={product.isActive} /> Active (uncheck to retire)
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            name="isActive"
+            defaultChecked={product.isActive}
+            aria-describedby={describedBy("isActive")}
+          />{" "}
+          Active (uncheck to retire)
         </label>
       )}
       {message("isActive")}
 
-      {error && (
-        <p role="alert" style={alert}>
-          {error}
-        </p>
-      )}
-
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <button type="submit" disabled={busy}>
+      <div className="form-actions">
+        <button className="btn btn-primary" type="submit" disabled={busy}>
           {busy ? "Saving…" : editing ? "Save product" : "Add product"}
         </button>
-        <Link href="/staff/products">Cancel</Link>
+        <Link className="btn btn-secondary" href="/staff/products">
+          Cancel
+        </Link>
       </div>
     </form>
   );

@@ -1,23 +1,19 @@
+import "./globals.css";
+
 export const metadata = {
-  title: "AgriFresh",
-  description: "Order produce directly from Leyte farms.",
+  title: "AgriFresh — Fresh produce from Leyte farms",
+  description:
+    "Order vegetables, fruit and herbs directly from Leyte farms. Delivery or farm pickup, cash on delivery.",
+};
+
+export const viewport = {
+  themeColor: "#1f4f26",
 };
 
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body
-        style={{
-          fontFamily: "system-ui, sans-serif",
-          maxWidth: "64rem",
-          margin: "2rem auto",
-          padding: "0 1rem",
-          lineHeight: 1.5,
-          color: "#1f2a1d",
-        }}
-      >
-        {children}
-      </body>
+      <body className="site-body">{children}</body>
     </html>
   );
 }

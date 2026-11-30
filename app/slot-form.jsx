@@ -3,9 +3,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-const input = { display: "block", width: "100%", marginBottom: "0.75rem" };
-const alert = { color: "#a3271f", margin: "-0.5rem 0 0.75rem" };
-
 // S12's create form. It sends the F2 body as typed; the rules (real date, clock, capacity, fee)
 // live in app/api/slots/route.js, so a field message here is the route's message.
 export default function SlotForm({ farms }) {
@@ -47,70 +44,126 @@ export default function SlotForm({ farms }) {
     router.refresh();
   }
 
+  const describedBy = (key) => (fields[key] ? `sf-${key}-error` : undefined);
+
   const message = (key) =>
     fields[key] && (
-      <p role="alert" style={alert}>
+      <span className="field-error" id={`sf-${key}-error`}>
         {fields[key]}
-      </p>
+      </span>
     );
 
   return (
-    <form onSubmit={submit} style={{ maxWidth: "32rem" }}>
-      <label>
-        Farm
-        <select name="farmId" defaultValue={farms[0]?.id} required style={input}>
+    <form onSubmit={submit} className="form">
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+
+      <label className="field">
+        <span className="field-label">Farm *</span>
+        <select
+          className="input"
+          id="sf-farmId"
+          name="farmId"
+          defaultValue={farms[0]?.id}
+          required
+          aria-required="true"
+          aria-describedby={describedBy("farmId")}
+        >
           {farms.map((farm) => (
             <option key={farm.id} value={farm.id}>
               {farm.name}
             </option>
           ))}
         </select>
+        {message("farmId")}
       </label>
-      {message("farmId")}
 
-      <p style={{ margin: "0 0 0.75rem" }}>
+      <p className="field-hint">
         Pickup window — delivery orders need no window and go straight to the buyer&apos;s address.
       </p>
 
-      <label>
-        Date
-        <input name="slotDate" type="date" required style={input} />
+      <label className="field">
+        <span className="field-label">Date *</span>
+        <input
+          className="input"
+          id="sf-slotDate"
+          name="slotDate"
+          type="date"
+          required
+          aria-required="true"
+          aria-describedby={describedBy("slotDate")}
+        />
+        {message("slotDate")}
       </label>
-      {message("slotDate")}
 
-      <label>
-        Start
-        <input name="startTime" type="time" required style={input} />
+      <label className="field">
+        <span className="field-label">Start *</span>
+        <input
+          className="input"
+          id="sf-startTime"
+          name="startTime"
+          type="time"
+          required
+          aria-required="true"
+          aria-describedby={describedBy("startTime")}
+        />
+        {message("startTime")}
       </label>
-      {message("startTime")}
 
-      <label>
-        End
-        <input name="endTime" type="time" required style={input} />
+      <label className="field">
+        <span className="field-label">End *</span>
+        <input
+          className="input"
+          id="sf-endTime"
+          name="endTime"
+          type="time"
+          required
+          aria-required="true"
+          aria-describedby={describedBy("endTime")}
+        />
+        {message("endTime")}
       </label>
-      {message("endTime")}
 
-      <label>
-        Capacity
-        <input name="capacity" type="number" min={1} step={1} defaultValue={10} required style={input} />
+      <label className="field">
+        <span className="field-label">Capacity *</span>
+        <input
+          className="input"
+          id="sf-capacity"
+          name="capacity"
+          type="number"
+          min={1}
+          step={1}
+          defaultValue={10}
+          required
+          aria-required="true"
+          aria-describedby={describedBy("capacity")}
+        />
+        {message("capacity")}
       </label>
-      {message("capacity")}
 
-      <label>
-        Fee (₱)
-        <input name="fee" inputMode="decimal" defaultValue="0.00" required style={input} />
+      <label className="field">
+        <span className="field-label">Fee (₱) *</span>
+        <input
+          className="input"
+          id="sf-fee"
+          name="fee"
+          inputMode="decimal"
+          defaultValue="0.00"
+          required
+          aria-required="true"
+          aria-describedby={describedBy("fee")}
+        />
+        {message("fee")}
       </label>
-      {message("fee")}
 
-      {error && (
-        <p role="alert" style={alert}>
-          {error}
-        </p>
-      )}
-
-      <button type="submit" disabled={busy}>
-        {busy ? "Publishing…" : "Publish window"}
-      </button>
+      <div className="form-actions">
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          {busy ? "Publishing…" : "Publish window"}
+        </button>
+      </div>
     </form>
   );
 }
