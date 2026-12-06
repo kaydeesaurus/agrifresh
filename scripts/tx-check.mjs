@@ -99,11 +99,6 @@ try {
     [farm.farm_id, product.id],
   );
   product2 = secondProduct;
-  const [[pickupSlot]] = await root.query(
-    `SELECT id FROM pickup_slots WHERE farm_id = ? AND is_active = 1 AND type = 'pickup'
-     AND TIMESTAMP(slot_date, start_time) > NOW() ORDER BY slot_date, start_time LIMIT 1`,
-    [farm.farm_id],
-  );
 
   stockStart = await stockOf();
   stock2Start = await stockOf(product2);
@@ -113,8 +108,8 @@ try {
   async function makeLeg(customerId, lines = [{ product, qty: 3 }]) {
     const [order] = await root.query("INSERT INTO orders (customer_id, fulfillment) VALUES (?, 'pickup')", [customerId]);
     const [leg] = await root.query(
-      "INSERT INTO seller_orders (order_id, farm_id, slot_id, fee) VALUES (?, ?, ?, 10.00)",
-      [order.insertId, farm.farm_id, pickupSlot.id],
+      "INSERT INTO seller_orders (order_id, farm_id) VALUES (?, ?)",
+      [order.insertId, farm.farm_id],
     );
     for (const { product: lineProduct, qty } of lines) {
       await root.query(
@@ -140,7 +135,7 @@ try {
 
   check(
     "seed pieces exist for the probe",
-    Boolean(farm && product && product2 && pickupSlot && admin && otherFarmer),
+    Boolean(farm && product && product2 && admin && otherFarmer),
     `farm ${farm?.farm_id}, products ${product?.id}/${product2?.id}`,
   );
 
@@ -210,12 +205,11 @@ try {
     const [cart] = await root.query("INSERT INTO cart (customer_id) VALUES (?)", [id]);
     await root.query("INSERT INTO cart_items (cart_id, product_id, qty) VALUES (?, ?, 1)", [cart.insertId, product.id]);
   }
-  const slots = "[]";
   const [[legsBefore]] = await root.query("SELECT COUNT(*) AS n FROM seller_orders");
   const outcomes = (
     await Promise.allSettled([
-      app.query("CALL sp_place_order(?, 'delivery', 'x', ?, @order_id)", [customerA, slots]),
-      appB.query("CALL sp_place_order(?, 'delivery', 'x', ?, @order_id)", [customerB, slots]),
+      app.query("CALL sp_place_order(?, 'delivery', 'x', @order_id)", [customerA]),
+      appB.query("CALL sp_place_order(?, 'delivery', 'x', @order_id)", [customerB]),
     ])
   ).map((r) => (r.status === "fulfilled" ? "ok" : r.reason.sqlState === "45000" ? r.reason.sqlMessage : `${r.reason.code}`));
   outcomes.sort();
@@ -270,10 +264,9 @@ try {
      ON DUPLICATE KEY UPDATE qty = 1`,
     [cartId, product.id],
   );
-  const pickupSlots = JSON.stringify([{ farmId: farm.farm_id, slotId: pickupSlot.id }]);
   const place = () =>
     app
-      .query("CALL sp_place_order(?, 'pickup', NULL, ?, @order_id)", [customerA, pickupSlots])
+      .query("CALL sp_place_order(?, 'pickup', NULL, @order_id)", [customerA])
       .then(() => "ok")
       .catch((err) => err.sqlMessage ?? err.code);
 

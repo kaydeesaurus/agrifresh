@@ -35,8 +35,11 @@ GRANT EXECUTE ON `agrifresh`.* TO 'agrifresh_app'@'localhost';
 GRANT INSERT ON `agrifresh`.`users` TO 'agrifresh_app'@'localhost';
 GRANT INSERT ON `agrifresh`.`farms` TO 'agrifresh_app'@'localhost';
 GRANT INSERT ON `agrifresh`.`farm_members` TO 'agrifresh_app'@'localhost';
+-- Profile and farm-details screens write these columns only; role, is_active and the farm
+-- kill switch stay outside the app's reach (Q41).
+GRANT UPDATE (email, password_hash, full_name, phone) ON `agrifresh`.`users` TO 'agrifresh_app'@'localhost';
+GRANT UPDATE (name, address, phone) ON `agrifresh`.`farms` TO 'agrifresh_app'@'localhost';
 GRANT INSERT, UPDATE ON `agrifresh`.`products` TO 'agrifresh_app'@'localhost';
-GRANT INSERT, UPDATE ON `agrifresh`.`pickup_slots` TO 'agrifresh_app'@'localhost';
 GRANT INSERT, UPDATE, DELETE ON `agrifresh`.`cart` TO 'agrifresh_app'@'localhost';
 GRANT INSERT, UPDATE, DELETE ON `agrifresh`.`cart_items` TO 'agrifresh_app'@'localhost';
 

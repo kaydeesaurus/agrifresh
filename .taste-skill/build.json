@@ -1,0 +1,11 @@
+{
+ "page": null,
+ "url": "http://localhost:3000/",
+ "root": null,
+ "kind": "product",
+ "category": "fresh produce from Leyte farms",
+ "primary": "Order produce",
+ "rounds": 3,
+ "start": "2026-12-04T00:46:42.049Z",
+ "by": "gate.mjs --start"
+}

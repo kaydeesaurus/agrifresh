@@ -150,20 +150,8 @@ try {
   const patched = await res.json();
   check("K3 sets the quantity", patched.items.find((i) => i.productId === a.id).qty === 2);
 
-  // 4. Windows: pickup is the only fulfilment that books one (Q39); delivery is address-only.
-  const pickupA = await (await get(`/api/slots?farmId=${a.farm.id}&type=pickup`)).json();
-  const pickupB = await (await get(`/api/slots?farmId=${b.farm.id}&type=pickup`)).json();
-  check(
-    "S1 lists future pickup windows for both farms",
-    pickupA.length > 0 && pickupB.length > 0 && pickupA.every((s) => s.type === "pickup"),
-    `${pickupA.length} + ${pickupB.length} windows`,
-  );
-  if (pickupA.length === 0 || pickupB.length === 0) throw new Error("seed has no future pickup windows");
-  const deliveryA = await (await get(`/api/slots?farmId=${a.farm.id}&type=delivery`)).json();
-  const deliverySlot = deliveryA[0];
-
-  // 5. Checkout: one order, one leg per farm, total to the cent. Delivery books no window and no
-  // fee, so the total is the items alone.
+  // 4. Checkout: one order, one leg per farm, total to the cent. There is no fee and no window,
+  // so the total is the items alone (Q40).
   res = await post(
     "/api/orders",
     { fulfillment: "delivery", deliveryAddress: "123 Rizal St., Baybay City" },
@@ -180,10 +168,10 @@ try {
   );
   check(
     "O1 delivery legs start pending with no fee",
-    order?.legs.every((l) => l.status === "pending" && l.fee === "0.00"),
+    order?.legs.every((l) => l.status === "pending" && l.fee === undefined),
   );
 
-  // 6. Consequences of a successful checkout.
+  // 5. Consequences of a successful checkout.
   const emptied = await (await get("/api/cart", cookie)).json();
   check("cart is cleared only after success", emptied.items.length === 0 && emptied.total === "0.00", `total ${emptied.total}`);
   const [[stockA]] = await root.query("SELECT stock_qty FROM products WHERE id = ?", [a.id]);
@@ -199,7 +187,7 @@ try {
   );
   check("one unpaid payment per leg", paid.n === 2 && Number(paid.unpaid) === 2, `${paid.n} rows`);
 
-  // 7. Refusals leave no rows. An empty cart refuses before anything is read.
+  // 6. Refusals leave no rows. An empty cart refuses before anything is read.
   res = await post("/api/orders", { fulfillment: "delivery", deliveryAddress: "x" }, cookie);
   check("EMPTY_CART", res.status === 409 && (await res.json()).error.code === "EMPTY_CART", `HTTP ${res.status}`);
 
@@ -212,37 +200,6 @@ try {
     res.status === 400 && (await res.json()).error.code === "DELIVERY_ADDRESS_REQUIRED",
     `HTTP ${res.status}`,
   );
-
-  res = await post(
-    "/api/orders",
-    { fulfillment: "pickup", slots: [{ farmId: a.farm.id, slotId: pickupB[0].id }] },
-    cookie,
-  );
-  check(
-    "SLOT_INVALID (another farm's pickup window)",
-    res.status === 409 && (await res.json()).error.code === "SLOT_INVALID",
-    `HTTP ${res.status}`,
-  );
-
-  res = await post("/api/orders", { fulfillment: "pickup", slots: [] }, cookie);
-  check(
-    "pickup without a window is refused before the procedure",
-    res.status === 400 && (await res.json()).error.code === "VALIDATION_ERROR",
-    `HTTP ${res.status}`,
-  );
-
-  if (deliverySlot) {
-    res = await post(
-      "/api/orders",
-      { fulfillment: "pickup", slots: [{ farmId: a.farm.id, slotId: deliverySlot.id }] },
-      cookie,
-    );
-    check(
-      "SLOT_TYPE_MISMATCH (delivery window on a pickup order)",
-      res.status === 409 && (await res.json()).error.code === "SLOT_TYPE_MISMATCH",
-      `HTTP ${res.status}`,
-    );
-  }
 
   // The cart cannot hold more than stock (K2/K3), so the only way to exercise the checkout
   // guard is to sell the last unit between the add and the order.
@@ -306,22 +263,17 @@ try {
   const farmItems = (await (await get(`/api/products?farmId=${a.farm.id}`)).json()).items
     .filter((i) => i.stockQty >= 1)
     .slice(0, 2);
-  const pickupSlots = await (await get(`/api/slots?farmId=${a.farm.id}&type=pickup`)).json();
   check(
-    "the seed has two orderable products and a pickup window on one farm",
-    farmItems.length === 2 && pickupSlots.length > 0,
-    `${farmItems.length} products, ${pickupSlots.length} windows`,
+    "the seed has two orderable products on one farm",
+    farmItems.length === 2,
+    `${farmItems.length} products`,
   );
-  if (farmItems.length === 2 && pickupSlots.length > 0) {
+  if (farmItems.length === 2) {
     for (const p of farmItems) {
       originalStock[p.id] = p.stockQty;
       await post("/api/cart/items", { productId: p.id, qty: 1 }, cookie);
     }
-    res = await post(
-      "/api/orders",
-      { fulfillment: "pickup", slots: [{ farmId: a.farm.id, slotId: pickupSlots[0].id }] },
-      cookie,
-    );
+    res = await post("/api/orders", { fulfillment: "pickup" }, cookie);
     const multi = await res.json();
     check("O1 accepts a two-line leg", res.status === 201 && multi.order?.legs?.length === 1, `HTTP ${res.status}`);
     let movedBoth = true;

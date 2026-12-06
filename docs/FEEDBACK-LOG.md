@@ -24,5 +24,5 @@ one order status (Q1/Q6); three MySQL principals plus `grant:check` instead of a
 (Q25); the index before/after measurement (Q28, M7); rejection from `confirmed` (Q32); dropping
 `refunded` (Q33). Each of those is a decision in `PROJECT-PLAN.md` §10 with a traceable change.
 
-The full decision log - Q1-Q39 in `PROJECT-PLAN.md` §10 - is itself the record of feedback absorbed
+The full decision log - Q1–Q41 in `PROJECT-PLAN.md` §10 - is itself the record of feedback absorbed
 during design; this file only covers the comments made at the checkpoints.

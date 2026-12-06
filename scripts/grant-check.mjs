@@ -11,10 +11,17 @@ const refused = [
   ["INSERT order_status_history", "INSERT INTO order_status_history (seller_order_id, from_status, to_status) VALUES (1, 'confirmed', 'preparing')"],
   ["INSERT audit_log", "INSERT INTO audit_log (action, table_name, record_id) VALUES ('x', 'users', 1)"],
   ["DELETE payments", "DELETE FROM payments WHERE id = 1"],
+  // The column grants are narrow on purpose: the profile screens must not reach role or the
+  // farm kill switch (Q41).
+  ["UPDATE users.role", "UPDATE users SET role = role WHERE id = 1", [1143]],
+  ["UPDATE farms.is_active", "UPDATE farms SET is_active = is_active WHERE id = 1", [1143]],
 ];
 
 const allowed = [
-  ["UPDATE pickup_slots", "UPDATE pickup_slots SET fee = fee WHERE id = 1"],
+  ["UPDATE users.full_name", "UPDATE users SET full_name = full_name WHERE id = 1"],
+  ["UPDATE users.email", "UPDATE users SET email = email WHERE id = 1"],
+  ["UPDATE farms.address", "UPDATE farms SET address = address WHERE id = 1"],
+  ["UPDATE farms.phone", "UPDATE farms SET phone = phone WHERE id = 1"],
   [
     "INSERT cart",
     `INSERT INTO cart (customer_id)
@@ -29,14 +36,14 @@ const check = (label, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${label}${detail ? `  — ${detail}` : ""}`);
 };
 
-// A refused statement is expected to fail with 1142 (command denied for table); anything else
+// A refused statement is expected to fail with 1142 (table) or 1143 (column); anything else
 // -- allowed, or a different error -- is a failure.
-const expectRefused = async (conn, label, sql) => {
+const expectRefused = async (conn, label, sql, errnos = [1142]) => {
   try {
     await conn.query(sql);
     check(label, false, "the statement was allowed");
   } catch (err) {
-    check(label, err.errno === 1142, `${err.code} ${err.sqlMessage ?? ""}`);
+    check(label, errnos.includes(err.errno), `${err.code} ${err.sqlMessage ?? ""}`);
   }
 };
 
@@ -50,7 +57,7 @@ const conn = await mysql.createConnection({
 console.log(`connected as ${process.env.DB_USER ?? "agrifresh_app"}\n`);
 
 await conn.beginTransaction();
-for (const [label, sql] of refused) await expectRefused(conn, `${label} refused`, sql);
+for (const [label, sql, errnos] of refused) await expectRefused(conn, `${label} refused`, sql, errnos);
 for (const [label, sql] of allowed) {
   try {
     await conn.query(sql);

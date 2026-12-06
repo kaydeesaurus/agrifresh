@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Brand from "../brand";
 import SignOut from "../sign-out";
 import StaffNav from "./staff-nav";
 import { currentUser } from "@/lib/auth";
@@ -18,14 +19,19 @@ export default async function StaffLayout({ children }) {
       <div className="staff-shell">
         <aside className="staff-rail">
           <Link href="/" className="brand">
-            AgriFresh
+            <Brand />
           </Link>
-          <StaffNav pending={pending} />
+          <StaffNav pending={pending} role={user?.role} />
           <p className="staff-note">Staff workspace</p>
           {user && (
             <div className="staff-user">
-              <span>{user.full_name}</span>
-              <span className="muted small">{user.role}</span>
+              <span className="staff-avatar" aria-hidden="true">
+                {user.full_name?.[0]?.toUpperCase() ?? "?"}
+              </span>
+              <span className="staff-id">
+                <Link href="/account">{user.full_name}</Link>
+                <span className="role-badge">{user.role}</span>
+              </span>
               <span className="sign-out">
                 <SignOut />
               </span>

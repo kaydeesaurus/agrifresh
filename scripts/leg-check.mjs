@@ -118,16 +118,6 @@ try {
     "SELECT id FROM products WHERE farm_id = ? AND is_active = 1 ORDER BY id LIMIT 1",
     [secondFarm.id],
   );
-  const [[slot1]] = await root.query(
-    `SELECT id, fee FROM pickup_slots WHERE farm_id = ? AND type = 'pickup' AND is_active = 1
-     ORDER BY slot_date DESC, start_time LIMIT 1`,
-    [farm.farm_id],
-  );
-  const [[slot2]] = await root.query(
-    `SELECT id, fee FROM pickup_slots WHERE farm_id = ? AND type = 'pickup' AND is_active = 1
-     ORDER BY slot_date DESC, start_time LIMIT 1`,
-    [secondFarm.id],
-  );
   productA = product1;
   productB = product2;
   stockA = num(product1.stock_qty);
@@ -142,12 +132,12 @@ try {
 
   const [order] = await root.query("INSERT INTO orders (customer_id, fulfillment) VALUES (?, 'pickup')", [aRow.id]);
   const [legA] = await root.query(
-    "INSERT INTO seller_orders (order_id, farm_id, slot_id, fee) VALUES (?, ?, ?, ?)",
-    [order.insertId, farm.farm_id, slot1.id, slot1.fee],
+    "INSERT INTO seller_orders (order_id, farm_id) VALUES (?, ?)",
+    [order.insertId, farm.farm_id],
   );
   const [legB] = await root.query(
-    "INSERT INTO seller_orders (order_id, farm_id, slot_id, fee) VALUES (?, ?, ?, ?)",
-    [order.insertId, secondFarm.id, slot2.id, slot2.fee],
+    "INSERT INTO seller_orders (order_id, farm_id) VALUES (?, ?)",
+    [order.insertId, secondFarm.id],
   );
   await root.query(
     "INSERT INTO order_items (seller_order_id, product_id, qty, unit_price_at_sale) VALUES (?, ?, 2, ?)",
@@ -232,7 +222,13 @@ try {
     staffPage.status === 200 && staffPage.html.includes(">Confirm<") && staffPage.html.includes(">Reject<"),
     `${staffPage.status}`,
   );
-  const queuePage = await page("/staff/legs?status=pending", farmerSession.cookie);
+  const [[pending]] = await root.query(
+    "SELECT COUNT(*) AS n FROM seller_orders WHERE status = 'pending' AND farm_id IN (?)",
+    [ownFarmIds],
+  );
+  // The new legs are the newest, so they sit on the last page of a 10-row queue.
+  const queueLastPage = Math.max(1, Math.ceil(num(pending.n) / 10));
+  const queuePage = await page(`/staff/legs?status=pending&page=${queueLastPage}`, farmerSession.cookie);
   check(
     "S8 links to the leg detail",
     queuePage.status === 200 && queuePage.html.includes(`/staff/legs/${legA.insertId}`),
@@ -315,10 +311,9 @@ try {
   const otherOrders = await (await get("/api/orders", customerB.cookie)).json();
   check("O2 gives another customer nothing", otherOrders.orders.length === 0, `${otherOrders.orders.length} orders`);
   const detail = await (await get(`/api/orders/${order.insertId}`, customerA.cookie)).json();
-  const expected =
-    cents(product1.price) * 2 + cents(product2.price) * 1 + cents(slot1.fee) + cents(slot2.fee);
+  const expected = cents(product1.price) * 2 + cents(product2.price) * 1;
   check(
-    "O3 totals items + both fees",
+    "O3 totals the items",
     cents(detail.order.total) === expected,
     `${detail.order?.total} vs ${(expected / 100).toFixed(2)}`,
   );
@@ -336,9 +331,7 @@ try {
     return row;
   };
   const beforeGuard = await guardCounts();
-  const [[feeRow]] = await root.query("SELECT fee FROM seller_orders WHERE id = ?", [legA.insertId]);
-  await root.query("UPDATE seller_orders SET fee = fee + 0.01 WHERE id = ?", [legA.insertId]);
-  await root.query("UPDATE seller_orders SET fee = ? WHERE id = ?", [feeRow.fee, legA.insertId]);
+  await root.query("UPDATE seller_orders SET updated_at = updated_at WHERE id = ?", [legA.insertId]);
   const afterGuard = await guardCounts();
   check(
     "a non-status update writes no history or audit row",

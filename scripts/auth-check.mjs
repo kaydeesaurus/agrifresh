@@ -44,10 +44,10 @@ check("customer signs in", asCustomer.status === 200);
 const session = await (await get("/api/auth/session", customerCookie)).json();
 check("session reports the customer role", session.user?.role === "customer", session.user?.role);
 
-// 5. App layer: a customer may not create a slot (farmer/admin endpoint).
+// 5. App layer: a customer may not create a product (farmer/admin endpoint).
 const refused = await post(
-  "/api/slots",
-  { farmId: 1, type: "delivery", slotDate: "2030-01-01", startTime: "09:00", endTime: "12:00", capacity: 5, fee: 0 },
+  "/api/products",
+  { farmId: 1, name: "Probe", price: "1.00", unit: "kg", stockQty: 1 },
   customerCookie,
 );
 const refusedBody = await refused.json();
@@ -57,12 +57,12 @@ check("customer is refused at the app layer", refused.status === 403 && refusedB
 const asFarmer = await post("/api/auth/login", FARMER);
 const farmerCookie = setCookie(asFarmer);
 check("farmer signs in", asFarmer.status === 200);
-const invalid = await post("/api/slots", { farmId: 1, type: "delivery", slotDate: "tomorrow" }, farmerCookie);
+const invalid = await post("/api/products", { farmId: 1, name: "Probe", price: "not-a-number" }, farmerCookie);
 check("farmer gets field errors, not a 403", invalid.status === 400, `HTTP ${invalid.status}`);
 
 // 7. A5 hands the client farm id + name pairs, and another farm's id is 404 -- never 403, and
 // nothing is written (FR-04). The id is chosen from the list, so a seed change cannot make this
-// probe create a slot.
+// probe create a product.
 const farmerSession = await (await get("/api/auth/session", farmerCookie)).json();
 check(
   "A5 lists the farmer's farms with names",
@@ -72,31 +72,13 @@ check(
 const mine = new Set((farmerSession.farms ?? []).map((f) => f.id));
 const otherFarm = Array.from({ length: 10 }, (_, i) => i + 1).find((id) => !mine.has(id));
 const foreign = await post(
-  "/api/slots",
-  { farmId: otherFarm, type: "pickup", slotDate: "2031-01-01", startTime: "09:00", endTime: "12:00", capacity: 5, fee: 0 },
+  "/api/products",
+  { farmId: otherFarm, name: "Probe", price: "1.00", unit: "kg", stockQty: 1 },
   farmerCookie,
 );
 check("another farm's id is 404", foreign.status === 404, `farm ${otherFarm} -> HTTP ${foreign.status}`);
 
-// 8. S12 (Q38) sits behind the same gate: a customer is sent to their orders, and a farmer's page
-// names only the farms that farmer belongs to.
-const page = (path, cookie) => fetch(`${BASE}${path}`, { headers: { cookie }, redirect: "manual" });
-const farmerPage = await page("/staff/slots", farmerCookie);
-const farmerHtml = await farmerPage.text();
-const farmerFarms = (farmerSession.farms ?? []).map((f) => f.name);
-check(
-  "S12 renders for the farmer with their own farms",
-  farmerPage.status === 200 && farmerFarms.length > 0 && farmerFarms.every((name) => farmerHtml.includes(name)),
-  `HTTP ${farmerPage.status}, farms ${farmerFarms.join(", ")}`,
-);
-const customerPage = await page("/staff/slots", customerCookie);
-check(
-  "S12 sends a customer to their orders",
-  customerPage.status === 307 && customerPage.headers.get("location") === "/orders",
-  `${customerPage.status} ${customerPage.headers.get("location")}`,
-);
-
-// 9. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
+// 8. Signing out clears the cookie (A4). The token is stateless, so a copy taken before
 // logout stays valid until it expires -- that is the documented trade-off, not a bug.
 const out = await post("/api/auth/logout", {}, customerCookie);
 check("logout is 204", out.status === 204);

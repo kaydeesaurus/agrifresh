@@ -20,7 +20,6 @@ const INDEXES = [
   ["farm_members", "idx_members_user"],
   ["products", "idx_products_active_farm"],
   ["products", "idx_products_category"],
-  ["pickup_slots", "idx_slots_farm_active_date"],
   ["orders", "idx_orders_customer_date"],
   ["seller_orders", "idx_legs_farm_status_date"],
   ["order_items", "idx_items_product"],
@@ -44,7 +43,7 @@ const QUEUE = `SELECT so.id, so.status, so.created_at,
        o.id AS order_id, o.fulfillment,
        u.full_name AS customer_name,
        COUNT(oi.product_id) AS line_count,
-       CAST(COALESCE(SUM(oi.line_total), 0) + so.fee AS DECIMAL(14,2)) AS total
+       CAST(COALESCE(SUM(oi.line_total), 0) AS DECIMAL(14,2)) AS total
 FROM seller_orders so
 JOIN farms f ON f.id = so.farm_id
 JOIN orders o ON o.id = so.order_id
@@ -128,15 +127,6 @@ const QUERIES = [
     expect: ["p", "products", ["idx_products_category", "idx_products_active_farm"]],
   },
   {
-    label: "future slots, farm 1 (checkout)",
-    sql: `SELECT id, type, slot_date, start_time, end_time, fee, capacity
-          FROM pickup_slots
-          WHERE farm_id = ? AND is_active = 1 AND TIMESTAMP(slot_date, start_time) > NOW()
-          ORDER BY slot_date, start_time, type`,
-    params: [FARM],
-    expect: ["pickup_slots", "pickup_slots", "idx_slots_farm_active_date"],
-  },
-  {
     label: "low stock (S13)",
     sql: `SELECT product_id, farm_name, product_name, unit, stock_qty
           FROM v_product_stock_alert ORDER BY stock_qty, product_name LIMIT 20`,
@@ -218,7 +208,7 @@ const QUERIES = [
 
 const counts = Object.fromEntries(
   await Promise.all(
-    ["users", "farms", "farm_members", "products", "pickup_slots", "orders", "seller_orders",
+    ["users", "farms", "farm_members", "products", "orders", "seller_orders",
      "order_items", "order_status_history", "audit_log"]
       .map(async (t) => [t, Number((await root.query(`SELECT COUNT(*) AS n FROM ${t}`))[0][0].n)]),
   ),

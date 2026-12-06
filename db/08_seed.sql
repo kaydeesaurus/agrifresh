@@ -2,7 +2,7 @@
 -- Synthetic demo data for M1 (CV-34..CV-39, FR-73/75). Runs after 01_schema.sql on an empty schema.
 -- Deterministic: every value is derived from row numbers, never RAND()/UUID(), so repeated runs
 -- produce identical row counts and distributions (CV-36). Dates are relative to CURDATE() so the
--- demo stays fresh; slots roll 30 days forward (CV-37).
+-- demo stays fresh (CV-37).
 --
 -- Demo accounts (all share one bcryptjs cost-10 hash, plain password: Password123!)
 --   admin@agrifresh.test        role admin
@@ -118,31 +118,7 @@ SELECT (f.n - 1) * 40 + c.n,
        TIMESTAMP(CURDATE() - INTERVAL ((f.n * 40 + c.n) % 300) DAY, '06:00:00')
 FROM seq f CROSS JOIN catalog40 c JOIN farms fa ON fa.id = f.n;
 
--- Single-use slices of the generator, so a query never reopens the same temporary table
-CREATE TEMPORARY TABLE t_farms AS SELECT n FROM seq WHERE n <= 10;
-CREATE TEMPORARY TABLE t_days  AS SELECT n FROM seq WHERE n <= 211;
-
--- 3. Scheduling -----------------------------------------------------------------
--- 10 farms x 211 days (180 back .. 30 forward) x 2 windows. Past days exist because every seeded
--- leg needs a slot of its own farm/type on/after its order date (Q22). The forward pickup windows
--- are what a live checkout can choose (CV-37); the forward delivery rows stay for the seeded legs
--- only - since Q39 a new order never books one, delivery goes straight to the address. Expired
--- slots are is_active = 0 so a checkout query that filters on is_active cannot offer last month.
-INSERT INTO pickup_slots (id, farm_id, type, slot_date, start_time, end_time, capacity, fee, is_active)
-SELECT ((f.n - 1) * 211 + d.n) * 2 + 1,
-       f.n, 'delivery', CURDATE() + INTERVAL (d.n - 180) DAY,
-       '09:00:00', '12:00:00', 30, IF(d.n % 3 = 0, 40.00, 30.00), IF(d.n >= 180, 1, 0)
-FROM t_farms f CROSS JOIN t_days d;
-
--- Separate statement: a temporary table cannot be referenced twice in one statement,
--- and CROSS JOIN of the same generator via two aliases counts as a reopen.
-INSERT INTO pickup_slots (id, farm_id, type, slot_date, start_time, end_time, capacity, fee, is_active)
-SELECT ((f.n - 1) * 211 + d.n) * 2 + 2,
-       f.n, 'pickup', CURDATE() + INTERVAL (d.n - 180) DAY,
-       '14:00:00', '17:00:00', 40, 0.00, IF(d.n >= 180, 1, 0)
-FROM t_farms f CROSS JOIN t_days d;
-
--- 4. Orders ----------------------------------------------------------------------
+-- 3. Orders ----------------------------------------------------------------------
 CREATE TEMPORARY TABLE tmp_orders (
   id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
   customer_id BIGINT UNSIGNED NOT NULL,
@@ -172,28 +148,18 @@ CREATE TEMPORARY TABLE tmp_leg_rows (
   leg_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
   order_id BIGINT UNSIGNED NOT NULL,
   farm_id BIGINT UNSIGNED NOT NULL,
-  created_at DATETIME NOT NULL,
-  fulfillment VARCHAR(10) NOT NULL
+  created_at DATETIME NOT NULL
 );
-INSERT INTO tmp_leg_rows (leg_id, order_id, farm_id, created_at, fulfillment)
-SELECT o.id, o.id, ((o.id * 7) % 10) + 1, o.created_at, o.fulfillment FROM tmp_orders o;
+INSERT INTO tmp_leg_rows (leg_id, order_id, farm_id, created_at)
+SELECT o.id, o.id, ((o.id * 7) % 10) + 1, o.created_at FROM tmp_orders o;
 
 -- Second leg per even order, always a different farm (UNIQUE (order_id, farm_id), Q2)
-INSERT INTO tmp_leg_rows (leg_id, order_id, farm_id, created_at, fulfillment)
-SELECT 20000 + (o.id / 2), o.id, ((((o.id * 7) % 10) + 1) % 10) + 1, o.created_at, o.fulfillment
+INSERT INTO tmp_leg_rows (leg_id, order_id, farm_id, created_at)
+SELECT 20000 + (o.id / 2), o.id, ((((o.id * 7) % 10) + 1) % 10) + 1, o.created_at
 FROM tmp_orders o WHERE o.id % 2 = 0;
 
--- The live legs (age < 4, statuses below) are booked 2-4 days out, spread so no single
--- window takes the whole set; older ones collected the day after ordering. So no slot opens
--- before its order, no live leg misses its window, and no delivered leg (+2 days) collects
--- after it.
 CREATE TEMPORARY TABLE tmp_legs AS
 SELECT b.leg_id AS id, b.order_id, b.farm_id, b.created_at,
-       ((b.farm_id - 1) * 211
-        + 180 - DATEDIFF(CURDATE(), DATE(b.created_at))
-        + IF(DATEDIFF(CURDATE(), DATE(b.created_at)) < 4,
-             DATEDIFF(CURDATE(), DATE(b.created_at)) + 2 + (b.leg_id % 3), 1)) * 2
-        + IF(b.fulfillment = 'delivery', 1, 2) AS slot_id,
        CASE
          WHEN DATEDIFF(CURDATE(), DATE(b.created_at)) < 4
            THEN ELT(1 + (b.leg_id % 4), 'pending', 'confirmed', 'preparing', 'ready')
@@ -205,11 +171,10 @@ FROM tmp_leg_rows b;
 
 ALTER TABLE tmp_legs ADD PRIMARY KEY (id);
 
--- Fee is the slot's fee snapshotted onto the leg (Q5, BR-16), set in the insert: a later
--- UPDATE would fire ON UPDATE CURRENT_TIMESTAMP and overwrite the seeded updated_at.
-INSERT INTO seller_orders (id, order_id, farm_id, status, slot_id, fee, created_at, updated_at)
-SELECT l.id, l.order_id, l.farm_id, l.status, l.slot_id, ps.fee, l.created_at, l.created_at
-FROM tmp_legs l JOIN pickup_slots ps ON ps.id = l.slot_id;
+-- No schedule and no fee (Q40): a leg is items + status only.
+INSERT INTO seller_orders (id, order_id, farm_id, status, created_at, updated_at)
+SELECT l.id, l.order_id, l.farm_id, l.status, l.created_at, l.created_at
+FROM tmp_legs l;
 
 -- 6. Order items: 2 per leg = 60,000, always from the leg's own farm (BR-08) -------
 -- Offsets stay in 1..39 so the 40th product of each farm is never ordered: the M6

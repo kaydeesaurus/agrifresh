@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import FilterSelect from "../filter-select";
+import Pager, { PAGE_SIZE } from "../pager";
 import { currentUser } from "@/lib/auth";
-import { listManagedProducts } from "@/lib/catalog";
+import { countManagedProducts, listManagedProducts } from "@/lib/catalog";
 import { money, toCents } from "@/lib/money";
 
 const SHOWS = [
@@ -19,7 +21,14 @@ export default async function StaffProductsPage({ searchParams }) {
 
   const params = await searchParams;
   const show = SHOWS.some(([value]) => value === params.show) ? params.show : "active";
-  const products = await listManagedProducts(user, show);
+  const q = String(params.q ?? "").trim().slice(0, 100);
+  const total = await countManagedProducts(user, show, q);
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.floor(Number(params.page)) || 1), lastPage);
+  const products = await listManagedProducts(user, show, q, {
+    limit: PAGE_SIZE,
+    offset: (page - 1) * PAGE_SIZE,
+  });
 
   return (
     <main>
@@ -35,23 +44,28 @@ export default async function StaffProductsPage({ searchParams }) {
         </div>
       </div>
 
-      <nav className="chips mb-16" aria-label="Product status">
-        {SHOWS.map(([value, label]) => (
-          <Link
-            key={value}
-            className="chip"
-            href={`/staff/products?show=${value}`}
-            aria-current={show === value ? "page" : undefined}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
+      <form method="get" action="/staff/products" className="filter-bar mb-16">
+        <label className="field filter-field">
+          <span className="field-label">Search</span>
+          <input
+            className="input"
+            type="search"
+            name="q"
+            defaultValue={q}
+            maxLength={100}
+            placeholder="Product or farm"
+          />
+        </label>
+        <FilterSelect name="show" label="Status" value={show} options={SHOWS} />
+        <button className="btn btn-secondary" type="submit">
+          Search
+        </button>
+      </form>
 
       {products.length === 0 ? (
         <div className="empty">
           <h2>No products in this list</h2>
-          <p>Add a product, or switch to another status filter.</p>
+          <p>Add a product, or change the search and status filter.</p>
         </div>
       ) : (
         <div className="table-wrap">
@@ -69,6 +83,9 @@ export default async function StaffProductsPage({ searchParams }) {
                   Stock
                 </th>
                 <th scope="col">Status</th>
+                <th scope="col">
+                  <span className="sr-only">Edit</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -87,12 +104,22 @@ export default async function StaffProductsPage({ searchParams }) {
                     {product.stockQty}
                   </td>
                   <td data-label="Status">{product.isActive ? "Active" : "Retired"}</td>
+                  <td>
+                    <Link
+                      className="btn btn-secondary"
+                      href={`/staff/products/${product.id}`}
+                      aria-label={`Edit ${product.name}`}
+                    >
+                      Edit details
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      <Pager path="/staff/products" params={params} page={page} total={total} />
     </main>
   );
 }

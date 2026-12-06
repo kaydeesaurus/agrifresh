@@ -4,7 +4,7 @@ import LegAction from "../../../leg-action";
 import StatusChip from "../../../status-chip";
 import { currentUser } from "@/lib/auth";
 import { getLeg, NEXT_ACTIONS } from "@/lib/legs";
-import { iso, slotWindow, when } from "@/lib/datetime";
+import { iso, when } from "@/lib/datetime";
 import { money, toCents } from "@/lib/money";
 
 // S9. Staff leg detail: who, what, when and how much, then the one step the graph allows next.
@@ -45,16 +45,9 @@ export default async function StaffLegPage({ params }) {
         </dd>
         <dt>Fulfilment</dt>
         <dd>
-          {leg.fulfillment === "delivery" ? (
-            "Delivery to the customer's address"
-          ) : (
-            <>
-              Pickup ·{" "}
-              <time dateTime={iso(`${leg.slot.date} ${leg.slot.start}`)}>
-                {slotWindow(leg.slot.date, leg.slot.start, leg.slot.end)}
-              </time>
-            </>
-          )}
+          {leg.fulfillment === "delivery"
+            ? "Delivery to the customer's address"
+            : `Pickup at the farm · ${leg.farm.address}${leg.farm.phone ? ` · ${leg.farm.phone}` : ""}`}
         </dd>
         {leg.fulfillment === "delivery" && (
           <>
@@ -104,14 +97,6 @@ export default async function StaffLegPage({ params }) {
             ))}
             <tr>
               <td colSpan={3} className="num">
-                {leg.slot ? "Pickup fee" : "Delivery fee"}
-              </td>
-              <td className="num">
-                {money(toCents(leg.fee))}
-              </td>
-            </tr>
-            <tr>
-              <td colSpan={3} className="num">
                 <strong>Leg total</strong>
               </td>
               <td className="num">
@@ -144,7 +129,7 @@ export default async function StaffLegPage({ params }) {
             danger={action.danger}
             label={
               action.to === "delivered"
-                ? `Mark delivered — collect ${money(toCents(leg.total))} (cash on delivery)`
+                ? `Mark delivered — collect ${money(toCents(leg.total))} (cash on delivery or pickup)`
                 : action.label
             }
           />

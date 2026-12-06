@@ -5,7 +5,7 @@
 --
 -- One CALL = one order. Everything it needs comes from the database: the cart, its quantities and
 -- its prices are read here, so nothing is trusted from the request beyond the customer id, the
--- fulfillment choice, an address and - for pickup only - the per-farm slot ids (Q39).
+-- fulfillment choice and an address (Q40).
 --
 -- Numbered 09 rather than 04: the definer is created in 07, and a routine cannot name a user that
 -- does not exist yet. scripts/db-setup.mjs runs every numbered db/*.sql in filename order (01, 07-11).
@@ -16,7 +16,6 @@ CREATE DEFINER='agrifresh_admin'@'localhost' PROCEDURE sp_place_order(
   IN  p_customer_id BIGINT UNSIGNED,
   IN  p_fulfillment ENUM('delivery','pickup'),
   IN  p_address     VARCHAR(255),
-  IN  p_slots       JSON,
   OUT p_order_id    BIGINT UNSIGNED
 )
 BEGIN
@@ -24,13 +23,7 @@ BEGIN
   DECLARE v_order_id BIGINT UNSIGNED DEFAULT NULL;
   DECLARE v_leg_id   BIGINT UNSIGNED;
   DECLARE v_farm_id  BIGINT UNSIGNED;
-  DECLARE v_slot_id  BIGINT UNSIGNED;
-  DECLARE v_wanted   BIGINT UNSIGNED;
-  DECLARE v_slot_type ENUM('delivery','pickup');
-  DECLARE v_fee      DECIMAL(10,2);
   DECLARE v_lines    INT DEFAULT 0;
-  DECLARE v_legs     INT DEFAULT 0;
-  DECLARE v_entries  INT DEFAULT 0;
   DECLARE v_n        INT DEFAULT 0;
   DECLARE v_done     TINYINT DEFAULT 0;
 
@@ -88,24 +81,6 @@ BEGIN
   -- last unit slip between them (the blind write then trips ck_products_stock and surfaces as a
   -- 500 instead of INSUFFICIENT_STOCK).
 
-  SELECT COUNT(DISTINCT p.farm_id) INTO v_legs
-  FROM cart_items ci JOIN products p ON p.id = ci.product_id
-  WHERE ci.cart_id = v_cart_id;
-
-  -- One entry per farm, no more and no fewer (API-SPEC O1). A delivery order sends none: it books
-  -- no window (Q39).
-  IF p_fulfillment = 'pickup' THEN
-    SELECT COUNT(*) INTO v_entries
-    FROM JSON_TABLE(p_slots, '$[*]' COLUMNS (
-      farm_id BIGINT PATH '$.farmId',
-      slot_id BIGINT PATH '$.slotId'
-    )) AS j;
-
-    IF v_entries <> v_legs THEN
-      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SLOT_INVALID';
-    END IF;
-  END IF;
-
   INSERT INTO orders (customer_id, fulfillment, delivery_address)
   VALUES (p_customer_id, p_fulfillment, IF(p_fulfillment = 'delivery', p_address, NULL));
   SET v_order_id = LAST_INSERT_ID();
@@ -120,49 +95,9 @@ BEGIN
       LEAVE farms;
     END IF;
 
-    IF p_fulfillment = 'pickup' THEN
-      SET v_n = 0;
-      SELECT COUNT(*) INTO v_n
-      FROM JSON_TABLE(p_slots, '$[*]' COLUMNS (
-        farm_id BIGINT PATH '$.farmId',
-        slot_id BIGINT PATH '$.slotId'
-      )) AS j
-      WHERE j.farm_id = v_farm_id;
-      IF v_n <> 1 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SLOT_INVALID';
-      END IF;
-
-      SET v_wanted = NULL;
-      SELECT j.slot_id INTO v_wanted
-      FROM JSON_TABLE(p_slots, '$[*]' COLUMNS (
-        farm_id BIGINT PATH '$.farmId',
-        slot_id BIGINT PATH '$.slotId'
-      )) AS j
-      WHERE j.farm_id = v_farm_id;
-
-      -- Missing, inactive, past, or another farm's slot: all SLOT_INVALID. A slot that is valid
-      -- but the wrong type is the separate, documented SLOT_TYPE_MISMATCH (FR-49).
-      SET v_slot_id = NULL;
-      SELECT ps.id, ps.fee, ps.type INTO v_slot_id, v_fee, v_slot_type
-      FROM pickup_slots ps
-      WHERE ps.id = v_wanted
-        AND ps.farm_id = v_farm_id
-        AND ps.is_active = 1
-        AND TIMESTAMP(ps.slot_date, ps.start_time) > NOW();
-      IF v_slot_id IS NULL THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SLOT_INVALID';
-      END IF;
-      IF v_slot_type <> p_fulfillment THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'SLOT_TYPE_MISMATCH';
-      END IF;
-
-      INSERT INTO seller_orders (order_id, farm_id, slot_id, fee)
-      VALUES (v_order_id, v_farm_id, v_slot_id, v_fee);
-    ELSE
-      -- Delivery: no window, no fee. The address is the only delivery input (Q39).
-      INSERT INTO seller_orders (order_id, farm_id, slot_id, fee)
-      VALUES (v_order_id, v_farm_id, NULL, 0);
-    END IF;
+    -- No schedule and no fee on either fulfilment type (Q40).
+    INSERT INTO seller_orders (order_id, farm_id)
+    VALUES (v_order_id, v_farm_id);
     SET v_leg_id = LAST_INSERT_ID();
 
     -- Lock the product rows before touching them. Without this, two checkouts of the same product

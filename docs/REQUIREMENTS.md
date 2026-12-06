@@ -1,6 +1,6 @@
 # AgriFresh — Requirements Baseline
 
-Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding; Q36 restored F6 (P1/P2, S10/S11), Q37 added the catalog search, Q38 brought S12 back as create-only and Q39 dropped the delivery window (delivery goes to the address, pickup keeps its window and fee). Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
+Derived from `docs/AgriFresh.docx` (proposal) and `docs/Final System Presentation Outline.pdf` (rubric), read as text in `docs/_extracted/`. Written 2026-11-14 after the Lead ruled on Q1–Q33; Q34–Q35 (view/function file placement, S10–S12/S14 out of v1) followed and are equally binding; Q36 restored F6 (P1/P2, S10/S11), Q37 added the catalog search, Q38 brought S12 back as create-only, Q39 dropped the delivery window, Q40 removed pickup scheduling and fees entirely (pickup is at the farm) and Q41 added profile/farm editing, local product photos, the two-font wordmark and the shared public header/footer. Those rulings are recorded in `docs/PROJECT-PLAN.md` §10 and are binding here. Documentation index: `docs/README.md`.
 
 **Source codes:** `P:nn` = line in `_extracted/proposal.md` · `O:nn` = line in `_extracted/outline.md` · `Qn` = Lead ruling, plan §10.
 
@@ -16,8 +16,8 @@ IDs are stable from this version forward. They do not match the earlier analyst 
 |---|---|---|---|
 | OBJ-1 | Make browsing and ordering convenient for customers (P:21, P:27) | First-time customer goes catalog → order in ≤ 6 interactions | Documented intent, proposed metric |
 | OBJ-2 | Let farmers manage availability and orders (P:23, P:27) | Concurrent checkouts on the last unit: stock never negative, exactly one leg | Documented intent, proposed metric |
-| OBJ-3 | Track sales transactions (P:27) | Report total equals Σ line totals + fees, difference ₱0.00 | Documented intent, proposed metric |
-| OBJ-4 | Organise delivery or pickup (P:27, P:61) | 100% of demo legs carry a fulfillment type, and a pickup leg carries its window, or the order is refused | Documented intent, proposed metric |
+| OBJ-3 | Track sales transactions (P:27) | Report total equals Σ line totals, difference ₱0.00 | Documented intent, proposed metric |
+| OBJ-4 | Organise delivery or pickup (P:27, P:61) | 100% of demo legs carry a fulfillment type, and a pickup leg names its farm's address, or the order is refused | Documented intent, proposed metric |
 | OBJ-5 | Demonstrate database design, security, advanced SQL, transactions and optimisation (O:7, O:91–206) | Each of the six rubric criteria has a live artifact + captured evidence | Documented (O:91–206) |
 
 OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated business purpose. They are not the same thing.
@@ -29,7 +29,7 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | Actor | Source | Can see | Can change | Label |
 |---|---|---|---|---|
 | Customer | P:21, P:37 | catalog, own cart, own orders and legs | own account, own cart, own legs while `pending` | Documented |
-| Farmer | P:23, P:53, P:57, P:73 | products, legs, reports for farms they are a member of (`farm_members`) | own farms' products, slots, leg status | Documented + Q1 |
+| Farmer | P:23, P:53, P:57, P:73 | products, legs, reports for farms they are a member of (`farm_members`) | own farms' products and details, leg status | Documented + Q1 |
 | Admin | P:37, P:57 | everything | every farm's products, legs, farms, reports | Documented + Q7 |
 | Proponents (3) | P:13–17, O:10 | everything | everything | Documented |
 | Instructor / panel | O:91–206 | whatever is demonstrated | nothing in the system | Documented |
@@ -85,7 +85,7 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | ID | Requirement | Source | Label | Acceptance |
 |---|---|---|---|---|
 | FR-23 | A customer submits an order from the cart | P:49 | Documented | Order appears in history and in each farm's queue |
-| FR-24 | Order total = Σ (qty × price) + slot fee of each leg | P:49, Q5 | Documented + Decision | Screen total equals the stored view total |
+| FR-24 | Order total = Σ (qty × price) of each leg; there is no fee (Q40) | P:49, Q5, Q40 | Documented + Decision | Screen total equals the stored view total |
 | FR-25 | An empty cart cannot be submitted | P:49 | Derived | Refused with a message; no order row created |
 | FR-26 | Submission is refused if any line's stock is insufficient | P:41 | Derived | Stock 1, qty 2 → refused, no partial order |
 | FR-27 | Order creation is one transaction: order, N legs, items, N payments, stock decrement, cart clear | O:49–57 | Documented (rubric) | Forced failure leaves zero rows and unchanged stock |
@@ -125,12 +125,12 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | ID | Requirement | Source | Label | Acceptance |
 |---|---|---|---|---|
 | FR-48 | A customer chooses delivery or farm pickup | P:61 | Documented | Choice stored on the order and shown to the farmer |
-| FR-49 | A pickup order selects from the pickup windows of the farm being bought from; a delivery order books no window (Q39) | P:61, Q4, Q39 | Documented + Decision | Only that farm's active future windows are listed; a delivery order carries none |
+| FR-49 | A pickup order is collected at the farm; checkout names the farm's address and phone. There is no pickup window (Q40) | P:61, Q4, Q40 | Documented + Decision | Checkout shows each farm's address and no scheduling control exists |
 | FR-50 | Delivery requires an address; pickup does not | P:61 | Derived | Delivery without address refused; pickup without succeeds |
-| FR-51 | Only active, future pickup windows are offered | P:61 | Derived | Past or inactive window cannot be selected |
-| FR-52 | The pickup window's fee is charged and snapshotted onto the leg; a delivery leg's fee is 0.00 (Q39) | Q5, Q39 | Decision | Fee edit later does not change a placed leg |
-| FR-53 | Fulfillment type, address and (for pickup) the window are visible to the farmer | P:61, Q39 | Derived | Leg detail shows type + address, and the window when there is one |
-| FR-54 | A farmer maintains pickup windows for their own farms; admin for any farm | Q4, Q39 | Derived | Farmer-created window appears only for that farm |
+| FR-51 | Withdrawn by Q40: there are no pickup windows | Q40 | Decision | No `pickup_slots` table or slot route exists |
+| FR-52 | Withdrawn by Q40: pickup carries no fee; every leg total is its items | Q40 | Decision | No `fee` column or fee arithmetic exists |
+| FR-53 | Fulfillment type and (for pickup) the farm's address and phone are visible to the farmer | P:61, Q40 | Derived | Leg detail shows the type and the collection address |
+| FR-54 | A farmer edits the name, address and phone of their own farms; admin for any farm (Q41) | Q1, Q41 | Decision | A new address appears on pickup legs; another farm's id is 404 |
 
 ### F8 — Payment
 
@@ -156,7 +156,7 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | ID | Requirement | Source | Label | Acceptance |
 |---|---|---|---|---|
 | FR-64 | A report lists orders with customer, date, status, amount | P:73 | Documented | Renders from seed data |
-| FR-65 | A report shows sales totals | P:73, Q23 | Documented + Decision | Equals Σ line totals + fees for legs not rejected/cancelled (difference ₱0.00) |
+| FR-65 | A report shows sales totals | P:73, Q23 | Documented + Decision | Equals Σ line totals for legs not rejected/cancelled (difference ₱0.00) |
 | FR-66 | A report ranks popular products | P:73 | Documented | Top product matches a hand check |
 | FR-67 | Reports accept a date range | P:73, O:58 | Derived | Range filter returns only in-range orders and reconciles |
 | FR-68 | Farmer reports cover their farms; admin reports cover all | P:73, Q7 | Documented + Decision | Each farmer's total equals the admin total restricted to their farms. The seed gives farm 2 two members, so summing every farmer double-counts it (measured 17,014,301.00 vs 15,448,141.75 on the seeded window) |
@@ -172,6 +172,10 @@ OBJ-5 is the objective of the *deliverable*; OBJ-1..4 are the proposal's stated 
 | FR-73 | Every index has a recorded before/after measurement | O:58–65 | Documented (rubric) | Timing table from seeded volume, with `EXPLAIN` |
 | FR-74 | Failures are displayed, not crashed | O:72–74 | Documented (rubric) | Invalid input and refused checkout show a message, no stack trace |
 | FR-75 | Seed volume is large enough for index differences to be measurable | O:62–64 | Derived | ≥ 10k orders; benchmark query shows a real delta |
+| FR-76 | A signed-in user edits their own full name, phone, email and password; a password change requires the current password (Q41) | Q41 | Decision | Saved values survive a reload; a wrong current password is a field error |
+| FR-77 | A product photo is uploaded from S11 and stored under `public/images/products`; `image_url` points at it (Q41) | Q41 | Decision | Uploaded image renders in C1; a non-image is refused |
+| FR-78 | Every public page shares one header and footer; the staff rail is unchanged (Q41) | Q41 | Decision | Catalog, cart, checkout, auth and order pages render the same chrome once |
+| FR-79 | The wordmark sets "Agri" and "Fresh" in different system fonts; no webfont is loaded (Q41) | Q41 | Decision | Two families in CSS; zero font requests |
 
 ---
 
@@ -228,17 +232,17 @@ Do not present NFR-10..16 as requirements; defend NFR-01..09.
 | BR-13 | Rejected or cancelled legs return their quantities to stock | Q9, Q11 | Derived |
 | BR-14 | Stock is not reserved by cart contents | Q6 | Decision |
 | BR-15 | The price charged is the price at placement, stored on the line | P:57, P:69 | Derived |
-| BR-16 | The pickup fee charged is the fee at placement, stored on the leg; a delivery leg stores 0.00 (Q39) | Q5, Q39 | Decision |
-| BR-17 | Lead totals are derived: leg total = Σ line_total + fee; order total = Σ leg totals. Nothing is stored twice | Q2, design | Decision |
+| BR-16 | Pickup carries no fee: every leg's value is its items (Q40) | Q40 | Decision |
+| BR-17 | Leg totals are derived: leg total = Σ line_total; order total = Σ leg totals. Nothing is stored twice | Q2, design | Decision |
 | BR-18 | Products are retired, never deleted once ordered | Q10 | Decision |
-| BR-19 | `price >= 0`, `stock_qty >= 0`, `qty > 0`, `capacity > 0`, `end_time > start_time` are DB constraints | design | Derived |
+| BR-19 | `price >= 0`, `stock_qty >= 0`, `qty > 0` are DB constraints | design | Derived |
 | BR-20 | Customers cannot modify a submitted order; they may cancel a `pending` leg only | Q11 | Decision |
 | BR-21 | A customer's session reaches only their own cart, orders and legs | O:112–118 | Derived |
 | BR-22 | Registration can create `customer` or `farmer`; `admin` is seed-only | Q3 | Decision |
 | BR-23 | A farmer's account is linked to a farm only through `farm_members` | Q1 | Decision |
 | BR-24 | Payment becomes `paid` only when the leg is `delivered` (COD collected). A cancelled or rejected leg was never paid and stays `unpaid`; there is no refund state | P:65, Q24, Q33 | Decision |
 | BR-25 | A cancelled or rejected leg records its payment state; nothing is silently dropped | P:65 | Proposed |
-| BR-26 | Revenue totals include pickup fees; delivery legs carry none; product popularity is measured on quantities, not fees | P:73, Q39 | Decision |
+| BR-26 | Revenue totals are items only — there is no fee; product popularity is measured on quantities | P:73, Q40 | Decision |
 | BR-27 | Report revenue counts legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; the basis is labelled on screen | P:73, Q23 | Decision |
 
 ---
@@ -263,7 +267,7 @@ Do not present NFR-10..16 as requirements; defend NFR-01..09.
 | CN-14 | Seven statuses, PHP currency, free-text unit | Q8, Q12, Q13 | Decision |
 | CN-15 | MySQL **8.0.16+** required: earlier 8.0 parses and silently ignores `CHECK` constraints. Verified locally: 8.0.42 | O:15–24, Q22 | Derived |
 
-The physical model — 14 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, indexes, cardinality — is normative in `docs/ERD.md` and reflects Q20–Q31. No table or column is defined anywhere else. Interface screens, page routes and user-facing copy are normative in `docs/DESIGN.md` (Q30); requirement IDs stay here.
+The physical model — 13 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, indexes, cardinality — is normative in `docs/ERD.md` and reflects Q20–Q31 plus Q40. No table or column is defined anywhere else. Interface screens, page routes and user-facing copy are normative in `docs/DESIGN.md` (Q30, Q41); requirement IDs stay here.
 
 ---
 
@@ -271,7 +275,7 @@ The physical model — 14 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, 
 
 **Absent from the documents** (no source mentions them): online payment gateway, SMS/email notifications, courier tracking or maps, mobile app, reviews/ratings, promos or vouchers, multi-currency, tax computation, wishlists, farmer onboarding/verification, returns workflow.
 
-**Excluded by decision** (state as decisions, not gaps): single-farm model (superseded by CN-08), delivery-fee logic beyond the per-slot fee, slot capacity enforcement, route planning, dashboards/charts beyond tabular totals, public deployment/CI, abandoned-cart cleanup, password reset, farm approval workflow.
+**Excluded by decision** (state as decisions, not gaps): single-farm model (superseded by CN-08), pickup scheduling and fees (dropped by Q40), slot capacity enforcement, delivery-fee logic, route planning, dashboards/charts beyond tabular totals, public deployment/CI, abandoned-cart cleanup, password reset, farm approval workflow.
 
 **Never cut:** anything in the rubric table — DB design, grants/roles, injection defence, the five advanced-SQL features, transaction and isolation demos, index measurements, feedback evidence.
 
@@ -307,7 +311,7 @@ The physical model — 14 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, 
 | G-9 | No performance target exists anywhere | Proposed: ≥ 2× improvement on the benchmark query, `EXPLAIN` type moving from `ALL` to `ref`/`range` |
 | G-10 | No data volume exists anywhere | Proposed: ≥ 10k orders, ≥ 30k legs |
 | G-11 | Target users are never characterised (O:12) | To be authored for the deck |
-| G-12 | Nobody creates the schedules F7 depends on | Resolved by FR-54 (farmer maintains own slots) |
+| G-12 | Nobody creates the schedules F7 depends on | Closed by Q40: scheduling is dropped, pickup is at the farm |
 | G-13 | No field captures a delivery address | Resolved by FR-50 |
 | G-14 | Categories appear only in the plan, not in the proposal | **Resolved** (Q16): kept as a lookup table, justified by 3NF — the category string would otherwise repeat on every product row |
 | G-15 | A DB cart removes the easiest 1NF example | Resolved: cart/items split *is* the 1NF example, strengthened by per-leg `order_items` |
@@ -316,9 +320,9 @@ The physical model — 14 tables, keys, `CHECK`/`UNIQUE`/`ON DELETE` behaviour, 
 
 ## 10. Traceability summary
 
-- 75 functional requirements: **34 documented** (7 of them rubric-sourced), **31 derived**, **10 decisions**.
+- 79 functional requirements: **34 documented** (7 of them rubric-sourced), **31 derived**, **14 decisions**.
 - 9 rubric-forced NFRs; 7 proposed NFRs; 0 documented.
 - 27 business rules; all derived or decided — the documents state none.
 - Every rubric criterion maps to at least one FR (see acceptance columns).
 
-Not verified: none of this has been implemented or tested. No schema, no code, no evidence exists yet.
+Verified against the built system in `PROJECT-PLAN.md` §6: M1–M7 and the Q36–Q41 additions carry probe evidence. The S15 audit screen (FR-72's UI) remains unbuilt, and slides, screenshots, video and feedback rows are still Lead actions.

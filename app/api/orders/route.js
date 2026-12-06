@@ -15,8 +15,6 @@ export const GET = route(async () => {
 const REFUSALS = {
   EMPTY_CART: [409, "Your cart is empty."],
   INSUFFICIENT_STOCK: [409, "A product in your cart no longer has enough stock."],
-  SLOT_INVALID: [409, "Choose an available pickup window for every farm."],
-  SLOT_TYPE_MISMATCH: [409, "The chosen window does not match how you want to receive the order."],
   PRODUCT_UNAVAILABLE: [409, "A product in your cart is no longer available. Remove it to continue."],
   DELIVERY_ADDRESS_REQUIRED: [400, "Enter a delivery address."],
 };
@@ -30,13 +28,9 @@ export const POST = route(async (req) => {
 
   const fulfillment = String(body.fulfillment ?? "");
   const address = String(body.deliveryAddress ?? "").trim();
-  // Pickup needs one window per farm; delivery books none and ignores anything sent here (Q39).
-  const slots = Array.isArray(body.slots) ? body.slots : [];
 
   const fields = {};
   if (!["delivery", "pickup"].includes(fulfillment)) fields.fulfillment = "Delivery or pickup.";
-  const slotsOk = slots.every((s) => Number.isInteger(Number(s?.farmId)) && Number.isInteger(Number(s?.slotId)));
-  if (fulfillment === "pickup" && (slots.length === 0 || !slotsOk)) fields.slots = "One pickup window per farm.";
   if (address.length > 255) fields.deliveryAddress = "Up to 255 characters.";
   if (Object.keys(fields).length) {
     throw new ApiError(400, "VALIDATION_ERROR", "Check the highlighted fields.", fields);
@@ -47,12 +41,10 @@ export const POST = route(async (req) => {
 
   const conn = await db.getConnection();
   try {
-    const cleanSlots = fulfillment === "pickup" ? slots.map((s) => ({ farmId: Number(s.farmId), slotId: Number(s.slotId) })) : [];
-    await conn.query("CALL sp_place_order(?, ?, ?, ?, @order_id)", [
+    await conn.query("CALL sp_place_order(?, ?, ?, @order_id)", [
       user.id,
       fulfillment,
       fulfillment === "delivery" ? address : null,
-      JSON.stringify(cleanSlots),
     ]);
     const [[created]] = await conn.query("SELECT @order_id AS id");
     const orderId = created.id;
@@ -62,13 +54,13 @@ export const POST = route(async (req) => {
       [orderId],
     );
     const [legs] = await conn.query(
-      `SELECT so.id, so.farm_id, f.name AS farm_name, so.status, so.fee,
-              CAST(COALESCE(SUM(oi.line_total), 0) + so.fee AS DECIMAL(14,2)) AS total
+      `SELECT so.id, so.farm_id, f.name AS farm_name, so.status,
+              CAST(COALESCE(SUM(oi.line_total), 0) AS DECIMAL(14,2)) AS total
        FROM seller_orders so
        JOIN farms f ON f.id = so.farm_id
        LEFT JOIN order_items oi ON oi.seller_order_id = so.id
        WHERE so.order_id = ?
-       GROUP BY so.id, so.farm_id, f.name, so.status, so.fee
+       GROUP BY so.id, so.farm_id, f.name, so.status
        ORDER BY so.id`,
       [orderId],
     );
@@ -77,9 +69,8 @@ export const POST = route(async (req) => {
          COALESCE((SELECT SUM(oi.line_total) FROM order_items oi
                    JOIN seller_orders so ON so.id = oi.seller_order_id
                    WHERE so.order_id = ?), 0)
-         + COALESCE((SELECT SUM(fee) FROM seller_orders WHERE order_id = ?), 0)
        AS DECIMAL(14,2)) AS total`,
-      [orderId, orderId],
+      [orderId],
     );
 
     return Response.json(
@@ -94,7 +85,6 @@ export const POST = route(async (req) => {
             id: l.id,
             farm: { id: l.farm_id, name: l.farm_name },
             status: l.status,
-            fee: l.fee,
             total: l.total,
           })),
         },

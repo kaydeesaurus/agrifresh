@@ -27,19 +27,19 @@ O:92–O:206). Deck order follows it exactly, ten sections.
 **On screen:** title, team names and roles, one-sentence problem statement.
 
 - **Title:** AgriFresh — a multi-farm produce ordering system.
-- **Problem:** one order can contain produce from several farms, but each farm has its own stock,
-  its own fee and its own fulfilment status, and a pickup order adds a pickup window per farm. A
-  single `orders.status` column cannot say "farm 1 has delivered, farm 3 has not".
-- **Answer:** an order that splits into one **seller leg per farm**, each with its own fee, status
-  and payment (and its own pickup window when pickup is chosen) — 14 tables, 3 database principals,
-  5 views, 2 procedures, 2 triggers, 2 functions, 9 measured indexes.
+- **Problem:** one order can contain produce from several farms, but each farm has its own stock
+  and its own fulfilment status. A single `orders.status` column cannot say "farm 1 has delivered,
+  farm 3 has not".
+- **Answer:** an order that splits into one **seller leg per farm**, each with its own status and
+  payment — 13 tables, 3 database principals, 5 views, 2 procedures, 2 triggers, 2 functions,
+  8 measured indexes.
 - **Users:** customer (browses, orders, cancels while pending), farmer (owns one or more farms; sees
-  and advances only their own legs, and manages their own products and pickup windows), admin (every
-  farm, every leg, the reports, product management on any farm). The farm screen is **out of v1**
-  (Q35) — the farm kill switch comes from the seed, so do not promise it on stage. S12 publishes
-  pickup windows only: delivery goes to the address and books no window (Q39).
+  and advances only their own legs, manages their own products and edits their own farm details),
+  admin (every farm, every leg, the reports, product and farm editing on any farm). Every role can
+  edit its own account. Pickup is collected at the farm: checkout shows that farm's address and
+  phone, with no schedule and no fee (Q40).
 - **Scale shown today:** 5,011 users, 20,000 orders, 30,000 legs, 60,000 order lines, 116,595
-  history rows — 266,264 rows in total, all from `db/08_seed.sql`.
+  history rows — 262,044 rows in total, all from `db/08_seed.sql`.
 
 *Speaker note:* name the leg model here, once. Every later section — security scoping, the
 checkout procedure, the queue index — is downstream of it.
@@ -48,8 +48,8 @@ Source: `README.md`, `ERD.md` §1, `PROJECT-PLAN.md` §2.
 
 ## II. Database design — 20%
 
-**Slide II.1 — ERD.** Fourteen entities in four clusters: people (`users`, `farms`,
-`farm_members`), catalog (`categories`, `products`, `pickup_slots`), ordering (`cart`, `cart_items`,
+**Slide II.1 — ERD.** Thirteen entities in four clusters: people (`users`, `farms`,
+`farm_members`), catalog (`categories`, `products`), ordering (`cart`, `cart_items`,
 `orders`, `seller_orders`, `order_items`, `payments`), evidence (`order_status_history`,
 `audit_log`).
 
@@ -69,11 +69,10 @@ dependency — a product stores `farm_id`, never the farm's name or phone; a far
 
 - `order_items.line_total` is `GENERATED ALWAYS AS (qty * unit_price_at_sale) VIRTUAL` (Q26): the
   arithmetic has one definition, and no stored total can disagree with its inputs.
-- The two stored money values look redundant and are not: `seller_orders.fee` equals the pickup window's fee
-  *today*, and `unit_price_at_sale` equals the product's price *today* — but both record the value
-  at the moment of the business event (Q18, BR-27). Replacing them with live lookups would rewrite
-  historical invoices every time a farmer edits a price. A delivery leg records `fee = 0.00` and
-  `slot_id NULL`: no window, no fee (Q39).
+- The one stored money value looks redundant and is not: `unit_price_at_sale` equals the product's
+  price *today*, but it records the value at the moment of the business event (Q18, BR-15).
+  Replacing it with a live lookup would rewrite historical invoices every time a farmer edits a
+  price. There is no fee: every leg total is Σ line totals (Q40).
 
 **Slide II.3 — the schema, with constraints highlighted.** One real `CREATE TABLE`, quoted from
 `db/01_schema.sql`, not retyped:
@@ -102,7 +101,7 @@ Then the three constraints that carry the design, each with the reason:
 | Constraint | Where | Why it exists |
 |---|---|---|
 | `UNIQUE (order_id, farm_id)` | `seller_orders` | one leg per farm per order — the rule, enforced by the engine, not by app code |
-| `UNIQUE (farm_id, slot_date, start_time, type)` | `pickup_slots` (`uq_slots_window`) | a farm cannot have two windows of the same type in the same slot of time; the app only creates pickup ones now (Q39) |
+| `CHECK (fulfillment = 'pickup' OR delivery_address IS NOT NULL)` | `orders` (`ck_orders_delivery_address`) | a delivery order without an address is impossible at the engine, not only at the handler |
 | `CHECK (stock_qty >= 0)` | `products` | last line of defence under the guarded decrement; it turns a bug into an error, not negative stock |
 
 Money is `DECIMAL(10,2)` everywhere and `BIGINT UNSIGNED` in the app's cents arithmetic, never
@@ -117,7 +116,7 @@ accounts, each with a different ceiling (`db/07_grants.sql`, Q25).
 
 | Principal | Privileges | Who uses it |
 |---|---|---|
-| `agrifresh_app` | `SELECT` on everything, `EXECUTE` on the schema's routines; writes only `INSERT/UPDATE/DELETE` on `cart`, `cart_items`, `INSERT/UPDATE` on `products`, `pickup_slots`, `INSERT` on `users`, `farms`, `farm_members` | the web app |
+| `agrifresh_app` | `SELECT` on everything, `EXECUTE` on the schema's routines; writes only `INSERT/UPDATE/DELETE` on `cart`, `cart_items`, `INSERT/UPDATE` on `products`, `INSERT` on `users`, `farms`, `farm_members`, plus column-level `UPDATE` on `users(email, password_hash, full_name, phone)` and `farms(name, address, phone)` | the web app |
 | `agrifresh_ro` | `SELECT` on the five reporting views, `EXECUTE` on the two functions; nothing on the base tables | reports |
 | `agrifresh_admin` | `ALL` on the schema; `DEFINER` of every view, procedure and trigger | `db:setup`, benchmarks |
 
@@ -150,7 +149,7 @@ again. (Verified on 2026-11-18.)
 The other direction is the design decision: removing only *one table's* privilege is **not
 expressible** — a table-level `REVOKE` over a schema-level `GRANT` fails with error 1147. So the
 app's missing `INSERT` on `orders` is achieved by never granting it, and `SHOW GRANTS` states the
-ceiling exactly instead of hiding behind a grant-plus-exception. `npm run grant:check` (9/9) proves
+ceiling exactly instead of hiding behind a grant-plus-exception. `npm run grant:check` (14/14) proves
 each of the 7 refusals from the app's own connection, plus 2 allowed writes.
 
 **Slide III.3 — authentication and authorization.**
@@ -208,14 +207,14 @@ One slide per artifact, each naming the screen that uses it — no toy examples.
   0.9 s).
 
 **IV.2 Views** — five, all `DEFINER='agrifresh_admin'`, all in `db/11_views.sql`:
-`v_leg_summary` (one row per leg, items + fee), `v_order_summary` (order rolled up; a mixed order
+`v_leg_summary` (one row per leg, total = Σ line totals), `v_order_summary` (order rolled up; a mixed order
 reports `mixed` instead of inventing a status), `v_product_stock_alert`, `v_sales_by_day`,
 `v_product_popularity`. `agrifresh_ro` reads these (and executes the two functions) and holds no
 `SELECT` on the base tables — the reporting principal is view-only by grant, not by convention.
 
 **IV.3 Stored procedures** — two, in `db/09_routines.sql`:
 
-- `sp_place_order(p_customer_id, p_fulfillment, p_address, p_slots JSON, OUT p_order_id)` — one
+- `sp_place_order(p_customer_id, p_fulfillment, p_address, OUT p_order_id)` — one
   call, one order, one leg per farm;
 - `sp_advance_leg(p_leg_id, p_to_status, p_actor_id, p_actor_role)` — one edge of the status
   machine, with the ownership check inside the procedure.
@@ -224,7 +223,7 @@ reports `mixed` instead of inventing a status), `v_product_stock_alert`, `v_sale
 belongs to another farm is `SIGNAL`led, so a hand-written insert cannot break the leg invariant.
 `trg_order_status_audit` (`AFTER UPDATE ON seller_orders`) as in III.5.
 
-**IV.5 Functions** — `fn_leg_total(leg_id)` (items + fee; the same expression `v_leg_summary`
+**IV.5 Functions** — `fn_leg_total(leg_id)` (Σ line totals; the same expression `v_leg_summary`
 uses, so a total has one definition) and `fn_farm_revenue(farm_id, from, to)` (revenue on the
 reporting basis: not rejected, not cancelled).
 
@@ -238,14 +237,11 @@ Source: `ARCHITECTURE.md` §8, `db/11_views.sql`.
 2. `START TRANSACTION`;
 3. lock the cart row **and its lines** with `FOR UPDATE` — two checkouts by one customer serialise,
    and a second tab cannot edit a line mid-checkout;
-4. for pickup, verify one window per farm — the farm's own, active, in the future, of type
-   `pickup`; a missing or foreign window is `SLOT_INVALID`, a valid window of the wrong type is
-   `SLOT_TYPE_MISMATCH`, never a silent default. A delivery order sends no windows at all (Q39);
-5. `INSERT orders` → `INSERT seller_orders` (one leg per farm, cursor over `DISTINCT farm_id`);
-6. **guarded stock decrement** — test and write in one statement;
-7. snapshot the price into `order_items`, insert the `payments` row (`unpaid`, COD);
-8. delete only the lines that this order consumed;
-9. `COMMIT`.
+4. `INSERT orders` → `INSERT seller_orders` (one leg per farm, cursor over `DISTINCT farm_id`);
+5. **guarded stock decrement** — test and write in one statement;
+6. snapshot the price into `order_items`, insert the `payments` row (`unpaid`, COD);
+7. delete only the lines that this order consumed;
+8. `COMMIT`.
 
 The stock rule, quoted — this is the line that prevents oversell:
 
@@ -271,7 +267,7 @@ BEGIN
 END;
 ```
 
-Any `SIGNAL` above — empty cart, missing or wrong pickup window, insufficient stock, or a trigger —
+Any `SIGNAL` above — empty cart, insufficient stock, or a trigger —
 leaves **no order, no leg, no item, no payment**, and stock and cart unchanged. `checkout:check`
 asserts the refusal codes and that the order count did not move across them (M3).
 
@@ -292,13 +288,13 @@ after the pre-lock; the run without it deadlocked (`ARCHITECTURE.md` §7.3).
 
 Evidence: `npm run tx:check` (34/34) — one script, two live connections, no dev server. It creates
 its own customers, restores both seeded products' stock (42/71) and asserts the row counts return
-to 266,264 in a `finally`.
+to 262,044 in a `finally`.
 
 Source: `ARCHITECTURE.md` §7, `db/09_routines.sql`, `scripts/tx-check.mjs`.
 
 ## VI. Indexing and optimization — 10%
 
-**Slide VI.1 — the nine indexes** (`ERD.md` §4), each with the query shape it serves:
+**Slide VI.1 — the eight indexes** (`ERD.md` §4), each with the query shape it serves:
 
 | Index | Serves |
 |---|---|
@@ -308,7 +304,6 @@ Source: `ARCHITECTURE.md` §7, `db/09_routines.sql`, `scripts/tx-check.mjs`.
 | `idx_items_product (product_id)` | never-ordered products; popularity |
 | `idx_products_active_farm (is_active, farm_id)` | the catalog and its farm filter |
 | `idx_products_category (category_id)` | the category filter, per-category reports |
-| `idx_slots_farm_active_date (farm_id, is_active, slot_date)` | the checkout pickup window picker |
 | `idx_members_user (user_id)` | which farms a farmer owns |
 | `idx_audit_created (created_at)` | the audit range (S15, not built — kept for it) |
 
@@ -316,9 +311,10 @@ Two are deliberately **absent**: `seller_orders(order_id)` (the `UNIQUE (order_i
 already serves it) and `orders(created_at)` (measured at 19 ms for the admin list; the measurement
 removed the candidate).
 
-**Slide VI.2 — before/after, measured.** Generated by `npm run indexes:check`, which sets each index
-`INVISIBLE`, runs `ANALYZE TABLE`, records `EXPLAIN ANALYZE` plus a warm best-of-two timing, sets
-them `VISIBLE` and repeats — and asserts both directions (used when visible, unused when invisible).
+**Slide VI.2 — before/after, measured.** Generated by `npm run indexes:check` over 16 queries, which
+sets each of the eight indexes `INVISIBLE`, runs `ANALYZE TABLE`, records `EXPLAIN ANALYZE` plus a
+warm best-of-two timing, sets them `VISIBLE` and repeats — and asserts both directions (used when
+visible, unused when invisible).
 
 | Query | Before | After |
 |---|---|---|
@@ -331,7 +327,7 @@ them `VISIBLE` and repeats — and asserts both directions (used when visible, u
 | R2 leg list (S13) | 1,037 ms | 1,053 ms |
 | R3 popular (S13) | 1,976 ms | 2,181 ms |
 
-**Slide VI.3 — the honest half.** Show the two unchanged rows and explain them: the queue sorts
+**Slide VI.3 — the honest half.** Show the unchanged rows and explain them: the queue sorts
 every leg and `GROUP BY`s before `LIMIT 100` can apply, so there is nothing for an index to skip;
 R2/R3 aggregate 30,000 legs and 60,000 lines through the views — aggregation, not access, is their
 cost. R3 also flapped between runs (2,556 ms with a `users`-first join order), which is why no index
@@ -360,8 +356,9 @@ Run sheet, timings, reset step and fallbacks: **`DEMO.md`**. One line for the sl
 What the audience should watch for, in order: prepared-statement login; two farms in one cart; the
 delivery address with no schedule to pick; the confirmation with two legs, each with its own status;
 the farmer's queue showing only their farms; the report naming its view; the `401` on the injected
-email. Optionally switch the checkout to **Farm pickup** to show the per-farm window picker and its
-fee.
+email. If time allows, switch the checkout to **Farm pickup** to show each farm's collection address
+and phone (no schedule, no fee), then show S14 farm details, S16 account editing or a product photo
+upload as the Q41 additions. The two-font wordmark is on every public page.
 
 ## VIII. Peer feedback integration — 15%
 
@@ -380,7 +377,7 @@ checkpoints (each already has a traceable change in this repo):
 
 | If this was said | What changed | Effect |
 |---|---|---|
-| "one status per order is not enough" | `seller_orders` legs with their own status and fee (Q1, Q6) | per-farm fulfilment; mixed orders report `mixed` |
+| "one status per order is not enough" | `seller_orders` legs with their own status and payment (Q1, Q6) | per-farm fulfilment; mixed orders report `mixed` |
 | "show that the database refuses, not that the code does" | three MySQL principals + `grant:check` (Q25, M2) | 7 refusals proven from the app's own connection (`1142`) |
 | "index claims need numbers" | `indexes:check` inverts each index and measures (M7) | 36,154 → 76 ms on the dormant panel, plans shown |
 | "reject from confirmed too" | Q32: reject edge added from `confirmed` | one edge in the state machine, one branch in `sp_advance_leg` |
@@ -408,7 +405,7 @@ indexed, and no screen reads it. Then: paging for the leg queue (oldest-first, c
 visible "N of M" on R2 (100) and S6 (50) so their caps are not silent, and per-product low-stock
 thresholds instead of the fixed 10.
 
-Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35-Q36.
+Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35–Q41.
 
 ## X. Q&A — prepared answers
 
@@ -420,9 +417,9 @@ Source: `PROJECT-PLAN.md` §3 (scope), §11 (deviations), Q35-Q36.
 | Why is a foreign leg a 404? | Confirming existence of another farm's order is itself a leak. | `sp_advance_leg`, `API-SPEC.md` |
 | Why no index on `orders(created_at)`? | The admin list scans 20,000 rows in 19 ms; measured, not assumed. | `indexes:check` |
 | What happens if stock runs out mid-checkout? | Guarded `UPDATE` + `ROW_COUNT()` → `409 INSUFFICIENT_STOCK`, whole transaction rolled back. | `09_routines.sql`, `tx:check` |
-| Is the price on an old order still right? | Yes — `unit_price_at_sale` and `seller_orders.fee` are snapshots. | `01_schema.sql`, Q18 |
+| Is the price on an old order still right? | Yes — `unit_price_at_sale` is the snapshot; there is no fee to snapshot. | `01_schema.sql`, Q18, Q40 |
 | Can you revoke a session? | Not the token itself (stateless, 7 days); deactivating the user stops every request because each one re-reads the row. A denylist is the documented upgrade. | `lib/session.js` |
-| What is not built? | S15 audit screen; the S14 farm screen; editing or deactivating a window (S12 publishes pickup windows only); a delivery window (delivery goes to the address, Q39); queue paging; R2/R3 caps. Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35–Q39 |
+| What is not built? | S15 audit screen; queue paging; R2/S6 caps; online payment; photos on a CDN (they are local files, Q41). Declared, not hidden. | `PROJECT-PLAN.md` §3, Q35–Q41 |
 
 ## Asset checklist
 
@@ -438,7 +435,8 @@ the browser.
 | `audit_log` row for the confirmed leg | slides III.5, VII |
 | catalog page 1 and page 2 (the two Pechays) | slide VII |
 | cart with two farm sections | slide VII |
-| checkout with the delivery address and the fees block (and, if wanted, the pickup variant with two window pickers) | slide VII |
+| checkout with the delivery address, plus the pickup variant naming each farm's address and phone | slide VII |
+| S14 farm details, S16 account editing, a product photo upload and the shared header/footer with the two-font wordmark | slide VII (Q41) |
 | confirmation `ORD-…` with two legs, both pending | slide VII |
 | pending queue with the new legs at the bottom | slide VII |
 | leg page after Confirm: timeline entry with the actor | slide VII |

@@ -18,6 +18,7 @@
     "tx:check": "node --env-file=.env scripts/tx-check.mjs",
     "legs:check": "node --env-file=.env scripts/leg-check.mjs",
     "products:check": "node --env-file=.env scripts/products-check.mjs",
+    "profile:check": "node --env-file=.env scripts/profile-check.mjs",
     "reports:check": "node --env-file=.env scripts/reports-check.mjs",
     "indexes:check": "node --env-file=.env scripts/index-check.mjs"
   },
@@ -27,6 +28,7 @@
     "mysql2": "^3.15.3",
     "next": "^16.4.6",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
   }
 }

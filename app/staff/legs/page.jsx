@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import FilterSelect from "../filter-select";
+import Pager, { PAGE_SIZE } from "../pager";
 import StatusChip from "../../status-chip";
 import { currentUser } from "@/lib/auth";
-import { LEG_STATUSES, listLegs } from "@/lib/legs";
+import { LEG_STATUSES, countLegs, listLegs } from "@/lib/legs";
 import { when } from "@/lib/datetime";
 import { money, toCents } from "@/lib/money";
 
@@ -15,9 +17,10 @@ export default async function StaffLegsPage({ searchParams }) {
 
   const params = await searchParams;
   const status = LEG_STATUSES.includes(params.status) ? params.status : undefined;
-  // shortcut: the page shows the oldest 100 of a status; L1 has no paging, so the rest are reached
-  // by narrowing with a status tab. Add offset paging to L1 when a longer queue must be browsed.
-  const legs = await listLegs(user, { status, limit: 100 });
+  const total = await countLegs(user, { status });
+  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Math.floor(Number(params.page)) || 1), lastPage);
+  const legs = await listLegs(user, { status, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE });
 
   return (
     <main>
@@ -26,26 +29,24 @@ export default async function StaffLegsPage({ searchParams }) {
         <p className="page-lede">Oldest first. Work the queue from the front.</p>
       </div>
 
-      <nav className="chips mb-16" aria-label="Leg status">
-        <Link className="chip" href="/staff/legs" aria-current={status ? undefined : "page"}>
-          All
-        </Link>
-        {LEG_STATUSES.map((value) => (
-          <Link
-            key={value}
-            className="chip"
-            href={`/staff/legs?status=${value}`}
-            aria-current={status === value ? "page" : undefined}
-          >
-            {value}
-          </Link>
-        ))}
-      </nav>
+      <form method="get" action="/staff/legs" className="filter-bar mb-16">
+        <FilterSelect
+          name="status"
+          label="Status"
+          value={status ?? ""}
+          options={[["", "All"], ...LEG_STATUSES.map((s) => [s, s[0].toUpperCase() + s.slice(1)])]}
+        />
+        <noscript>
+          <button className="btn btn-secondary" type="submit">
+            Filter
+          </button>
+        </noscript>
+      </form>
 
       {legs.length === 0 ? (
         <div className="empty">
           <h2>No legs in this queue</h2>
-          <p>Another status tab may have work waiting.</p>
+          <p>Another status may have work waiting.</p>
         </div>
       ) : (
         <div className="table-wrap">
@@ -89,11 +90,8 @@ export default async function StaffLegsPage({ searchParams }) {
           </table>
         </div>
       )}
-      {legs.length === 100 && (
-        <p className="muted small mt-12">
-          Showing the oldest 100. Narrow it with a status tab.
-        </p>
-      )}
+
+      <Pager path="/staff/legs" params={params} page={page} total={total} />
     </main>
   );
 }

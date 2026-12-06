@@ -1,8 +1,8 @@
 # AgriFresh — Entity–Relationship Model (physical design)
 
-Normative for the schema. `db/01_schema.sql` must match this document exactly. Reflects Q1–Q35 (`docs/PROJECT-PLAN.md` §10); Q34–Q35 add views/functions and scope only, no table change. Documentation index: `docs/README.md`.
+Normative for the schema. `db/01_schema.sql` must match this document exactly. Reflects Q1–Q41 (`docs/PROJECT-PLAN.md` §10); Q34–Q39 and Q41 change views, scope, grants or copy only, while Q40 drops `pickup_slots` and the leg's `slot_id`/`fee`. Documentation index: `docs/README.md`.
 
-Target: MySQL **8.0.16+** (CN-15 — earlier 8.0 parses and silently ignores `CHECK`). Money: PHP, `DECIMAL(10,2)` (Q12). No stored totals (Q18). Fourteen tables.
+Target: MySQL **8.0.16+** (CN-15 — earlier 8.0 parses and silently ignores `CHECK`). Money: PHP, `DECIMAL(10,2)` (Q12). No stored totals (Q18). Thirteen tables.
 
 ---
 
@@ -50,17 +50,6 @@ erDiagram
         boolean is_active
         datetime created_at
     }
-    pickup_slots {
-        bigint id PK
-        bigint farm_id FK
-        enum type
-        date slot_date
-        time start_time
-        time end_time
-        int capacity
-        decimal fee
-        boolean is_active
-    }
     cart {
         bigint id PK
         bigint customer_id FK, UK
@@ -85,8 +74,6 @@ erDiagram
         bigint order_id FK
         bigint farm_id FK
         enum status
-        bigint slot_id FK
-        decimal fee
         datetime created_at
         datetime updated_at
     }
@@ -126,14 +113,12 @@ erDiagram
     farms ||--o{ farm_members : "lists members"
     farms ||--o{ products : "offers"
     categories ||--o{ products : "classifies"
-    farms ||--o{ pickup_slots : "publishes"
     users ||--o| cart : "owns"
     cart ||--o{ cart_items : "contains"
     products ||--o{ cart_items : "appears in"
     users ||--o{ orders : "places"
     orders ||--|{ seller_orders : "splits into"
     farms ||--o{ seller_orders : "fulfils"
-    pickup_slots |o--o{ seller_orders : "schedules"
     seller_orders ||--|{ order_items : "contains"
     products ||--o{ order_items : "sold as"
     seller_orders ||--|| payments : "settled by"
@@ -142,7 +127,7 @@ erDiagram
     users |o--o{ audit_log : "triggers"
 ```
 
-Conventions: `BIGINT UNSIGNED` ids, `INT UNSIGNED` for `categories.id`; FKs repeat the referenced id type exactly. `DATETIME` is server-local — single-machine demo (CN-12). Booleans are `TINYINT(1)`. `seller_orders.slot_id` is the one nullable FK: `NULL` on a delivery leg, which books no window (Q39).
+Conventions: `BIGINT UNSIGNED` ids, `INT UNSIGNED` for `categories.id`; FKs repeat the referenced id type exactly. `DATETIME` is server-local — single-machine demo (CN-12). Booleans are `TINYINT(1)`. No foreign key is nullable; a pickup leg is collected at the farm, so there is no schedule row to reference (Q40).
 
 ---
 
@@ -211,23 +196,7 @@ Constraints: `UNIQUE (name)`.
 
 Constraints: `CHECK (price >= 0)`, `CHECK (stock_qty >= 0)`, `INDEX (category_id)` (Q28), FK `ON DELETE RESTRICT`.
 
-### 2.6 `pickup_slots`
-
-| Column | Type | Null | Default | Key | Notes |
-|---|---|---|---|---|---|
-| `id` | BIGINT UNSIGNED | no | AUTO_INCREMENT | PK | |
-| `farm_id` | BIGINT UNSIGNED | no | — | FK → `farms.id` | Q4 |
-| `type` | ENUM('delivery','pickup') | no | — | | must match `orders.fulfillment` |
-| `slot_date` | DATE | no | — | | |
-| `start_time` | TIME | no | — | | |
-| `end_time` | TIME | no | — | | `CHECK (end_time > start_time)` |
-| `capacity` | INT | no | — | | `CHECK (capacity > 0)`; **informational only** — capacity enforcement is out of scope (OI-5) |
-| `fee` | DECIMAL(10,2) | no | 0.00 | | `CHECK (fee >= 0)`; snapshotted at checkout (Q5). Delivery books no window, so a delivery leg stores 0.00 (Q39) |
-| `is_active` | TINYINT(1) | no | 1 | | |
-
-Constraints: `CHECK (end_time > start_time)`, `CHECK (capacity > 0)`, `CHECK (fee >= 0)`, `UNIQUE (farm_id, slot_date, start_time, type)` (Q27); FK `ON DELETE RESTRICT`.
-
-### 2.7 `cart`
+### 2.6 `cart`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -238,7 +207,7 @@ Constraints: `CHECK (end_time > start_time)`, `CHECK (capacity > 0)`, `CHECK (fe
 
 Constraints: `UNIQUE (customer_id)`; FK `ON DELETE RESTRICT`.
 
-### 2.8 `cart_items`
+### 2.7 `cart_items`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -249,7 +218,7 @@ Constraints: `UNIQUE (customer_id)`; FK `ON DELETE RESTRICT`.
 
 Constraints: `PRIMARY KEY (cart_id, product_id)`, `CHECK (qty > 0)`, FK `product_id` `ON DELETE RESTRICT`.
 
-### 2.9 `orders`
+### 2.8 `orders`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -263,7 +232,7 @@ Constraints: `CHECK (fulfillment = 'pickup' OR delivery_address IS NOT NULL)`; F
 
 No status, no totals — Q18.
 
-### 2.10 `seller_orders` (the leg — Q2)
+### 2.9 `seller_orders` (the leg — Q2)
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -271,16 +240,14 @@ No status, no totals — Q18.
 | `order_id` | BIGINT UNSIGNED | no | — | FK → `orders.id` | |
 | `farm_id` | BIGINT UNSIGNED | no | — | FK → `farms.id` | |
 | `status` | ENUM('pending','confirmed','preparing','ready','delivered','rejected','cancelled') | no | `'pending'` | | Q8; `ready` labelled by fulfillment type (BR-05) |
-| `slot_id` | BIGINT UNSIGNED | **yes** | `NULL` | FK → `pickup_slots.id` | `NULL` on a delivery leg — delivery books no window (Q39); a pickup leg always carries one |
-| `fee` | DECIMAL(10,2) | no | — | | snapshot at placement (Q5, BR-16); 0.00 on a delivery leg (Q39); `CHECK (fee >= 0)` |
 | `created_at` | DATETIME | no | CURRENT_TIMESTAMP | | |
 | `updated_at` | DATETIME | no | CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP | | |
 
-Constraints: `UNIQUE (order_id, farm_id)` (one leg per farm per order, Q2); `CHECK (fee >= 0)`; all FKs `ON DELETE RESTRICT`.
+Constraints: `UNIQUE (order_id, farm_id)` (one leg per farm per order, Q2); all FKs `ON DELETE RESTRICT`.
 
-Money is derived (`Σ line_total + fee`), never stored here (Q18).
+Money is derived (`Σ line_total`), never stored here (Q18, Q40).
 
-### 2.11 `order_items`
+### 2.10 `order_items`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -294,7 +261,7 @@ Constraints: `PRIMARY KEY (seller_order_id, product_id)`, `CHECK (qty > 0)`, `CH
 
 `DECIMAL(14,2)` widens the product term so `qty × price` cannot overflow the declared scale.
 
-### 2.12 `payments`
+### 2.11 `payments`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -308,7 +275,7 @@ Constraints: `UNIQUE (seller_order_id)`; FK `ON DELETE RESTRICT`.
 
 **No `amount` column** — derived from the leg total (Q21).
 
-### 2.13 `order_status_history`
+### 2.12 `order_status_history`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -324,7 +291,7 @@ Constraints: `INDEX (seller_order_id, changed_at)`; FK `seller_order_id` `ON DEL
 Written **only** by `trg_order_status_audit` (Q26); the app principal has `SELECT` only (Q25).
 The first row appears at the first transition: a freshly placed leg is `pending` with no history row, and the interface renders its "Placed" entry from `seller_orders.created_at` (Q31). No AFTER INSERT trigger exists.
 
-### 2.14 `audit_log`
+### 2.13 `audit_log`
 
 | Column | Type | Null | Default | Key | Notes |
 |---|---|---|---|---|---|
@@ -347,20 +314,18 @@ Written **only** by the trigger; `INSERT`/`UPDATE`/`DELETE` revoked from the app
 1. A user may be a member of zero or more farms; a farm has one or more members (M:N through `farm_members`).
 2. A farm offers zero or more products; each product belongs to exactly one farm.
 3. A category classifies zero or more products; a product has zero or one category.
-4. A farm publishes zero or more pickup slots; each slot belongs to exactly one farm.
-5. A customer owns zero or one cart; a cart belongs to exactly one customer.
-6. A cart contains zero or more lines; a line belongs to exactly one cart.
-7. A product appears in zero or more cart lines; a line names exactly one product.
-8. A customer places zero or more orders; an order belongs to exactly one customer.
-9. An order has **one or more** legs; a leg belongs to exactly one order.
-10. A farm fulfils zero or more legs; a leg belongs to exactly one farm.
-11. A slot schedules zero or more legs; **every leg has exactly one slot** (Q22).
-12. A leg contains **one or more** order items; an item belongs to exactly one leg.
-13. A product is sold as zero or more order items; an item names exactly one product.
-14. A leg is settled by **exactly one** payment; a payment belongs to exactly one leg.
-15. A leg records zero or more status-history rows; a row belongs to exactly one leg.
-16. A user causes zero or more status changes; a row has zero or one actor (NULL outside the app).
-17. A user triggers zero or more audit rows; a row has zero or one actor.
+4. A customer owns zero or one cart; a cart belongs to exactly one customer.
+5. A cart contains zero or more lines; a line belongs to exactly one cart.
+6. A product appears in zero or more cart lines; a line names exactly one product.
+7. A customer places zero or more orders; an order belongs to exactly one customer.
+8. An order has **one or more** legs; a leg belongs to exactly one order.
+9. A farm fulfils zero or more legs; a leg belongs to exactly one farm.
+10. A leg contains **one or more** order items; an item belongs to exactly one leg.
+11. A product is sold as zero or more order items; an item names exactly one product.
+12. A leg is settled by **exactly one** payment; a payment belongs to exactly one leg.
+13. A leg records zero or more status-history rows; a row belongs to exactly one leg.
+14. A user causes zero or more status changes; a row has zero or one actor (NULL outside the app).
+15. A user triggers zero or more audit rows; a row has zero or one actor.
 
 ---
 
@@ -376,17 +341,17 @@ Written **only** by the trigger; `INSERT`/`UPDATE`/`DELETE` revoked from the app
 | `idx_history_leg_date` | `order_status_history (seller_order_id, changed_at)` | leg timeline (FR-37) | measurable |
 | `idx_audit_created` | `audit_log (created_at)` | audit browsing at the defense (S15, not built) | structural - 0 rows at seed (the trigger is the only writer), ~60 after the M5-M7 probes, so it scans either way; kept for the log's future size |
 | `idx_members_user` | `farm_members (user_id)` | farm-scoping subquery on every farmer/admin request | structural — justify by `EXPLAIN` type |
-| `idx_slots_farm_active_date` | `pickup_slots (farm_id, is_active, slot_date)` | the checkout pickup-window picker (FR-49/51) | structural |
 | `uq_legs_order_farm` | `seller_orders (order_id, farm_id)` UQ | order detail and leg listing; also serves the `order_id` prefix — why no separate `seller_orders(order_id)` index exists (Q26) | structural |
-| `uq_slots_window` | `pickup_slots (farm_id, slot_date, start_time, type)` UQ | blocks duplicate slot windows; also serves the slot-picker prefix (Q27) | structural |
 | `uq_cart_customer` | `cart (customer_id)` UQ | cart lookup by customer | structural |
 | `uq_payments_leg` | `payments (seller_order_id)` UQ | one payment per leg; also the FK index | structural |
 | `uq_users_email`, `uq_categories_name` | unique keys | login, category lookup | structural |
 | FK indexes | InnoDB creates one per FK column not covered by a leftmost prefix | FK integrity checks | structural |
 
-No index is claimed as faster without a measurement. `farm_members`, `pickup_slots` and the unique keys are justified by `EXPLAIN` type (`ALL` → `ref`/`range`), not by timing.
+Eight candidate indexes are measured or plan-justified; Q40 also retired `idx_slots_farm_active_date` and `uq_slots_window` with their table, so `indexes:check` now covers eight.
 
-M7 measured every row above by making the index `INVISIBLE` and back (`npm run indexes:check`; numbers and plan changes in `PROJECT-PLAN.md` §6 M7). It confirmed three classes and corrected one: `idx_orders_customer_date` is the largest win (orders for one customer 16 → 1 ms; the dormant-customers panel 36,154 → 76 ms, because both of its correlated lookups were scanning `orders` per customer), `idx_history_leg_date` 82 → 1 ms, `idx_items_product` 52 → 23 ms, `idx_legs_farm_status_date` 30 → 2 ms on a farm+status queue. `idx_products_active_farm` is chosen at 400 rows but every catalog shape is 1–3 ms. `idx_slots_farm_active_date` and `idx_members_user` changed the plan and not the timing, as their classes say. `idx_audit_created` is now structural: 60 rows scan either way.
+No index is claimed as faster without a measurement. `farm_members` and the unique keys are justified by `EXPLAIN` type (`ALL` → `ref`/`range`), not by timing.
+
+M7 measured every row above by making the index `INVISIBLE` and back (`npm run indexes:check`; numbers and plan changes in `PROJECT-PLAN.md` §6 M7). It confirmed three classes and corrected one: `idx_orders_customer_date` is the largest win (orders for one customer 16 → 1 ms; the dormant-customers panel 36,154 → 76 ms, because both of its correlated lookups were scanning `orders` per customer), `idx_history_leg_date` 82 → 1 ms, `idx_items_product` 52 → 23 ms, `idx_legs_farm_status_date` 30 → 2 ms on a farm+status queue. `idx_products_active_farm` is chosen at 400 rows but every catalog shape is 1–3 ms. `idx_members_user` changed the plan and not the timing, as its class says. `idx_audit_created` is now structural: 60 rows scan either way. After Q40 the re-run covers the eight indexes that remain (24/24).
 
 ---
 
@@ -394,11 +359,11 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 
 **1NF — atomic values, no repeating groups.** The cart and the order never store a list inside a column. A cart is one `cart` row plus one `cart_items` row per product (PK `cart_id, product_id`); an order is one `orders` row plus one `order_items` row per product per leg. A design storing `cart.products = '12x2, 14x1'`, or a wide `orders` row with product columns, would fail 1NF and make quantities impossible to constrain. The per-farm split does the same job for fulfilment facts: one `seller_orders` row per farm instead of repeated farm columns on `orders`.
 
-**2NF — no dependency on part of a composite key.** In `order_items` the key is `(seller_order_id, product_id)`. `qty` and `unit_price_at_sale` depend on the whole key — the quantity of that product on that leg. `farm_id` depends on `seller_order_id` alone, so it is **not** on `order_items`; it sits on `seller_orders`. Same argument one level up: `(order_id, farm_id)` is unique on the leg, and `status`, `slot_id`, `fee` depend on the leg, not on `order_id`.
+**2NF — no dependency on part of a composite key.** In `order_items` the key is `(seller_order_id, product_id)`. `qty` and `unit_price_at_sale` depend on the whole key — the quantity of that product on that leg. `farm_id` depends on `seller_order_id` alone, so it is **not** on `order_items`; it sits on `seller_orders`. Same argument one level up: `(order_id, farm_id)` is unique on the leg, and `status` depends on the leg, not on `order_id`.
 
-**3NF — no transitive dependency.** `products` stores `farm_id`, never the farm name or phone; those live in `farms`, so `product → farm → farm_phone` does not exist. `users` stores no farm attributes at all — the farmer relationship is the `farm_members` join, so `user → farm → farm_address` cannot occur. Derived money is not stored: storing a leg total would create `leg → Σ items → total`, which is why totals exist only in views over `qty × unit_price_at_sale` plus `fee` (Q18).
+**3NF — no transitive dependency.** `products` stores `farm_id`, never the farm name or phone; those live in `farms`, so `product → farm → farm_phone` does not exist. `users` stores no farm attributes at all — the farmer relationship is the `farm_members` join, so `user → farm → farm_address` cannot occur. Derived money is not stored: storing a leg total would create `leg → Σ items → total`, which is why totals exist only in views over `qty × unit_price_at_sale` (Q18).
 
-**The two stored money values are not 3NF violations.** `seller_orders.fee` is derivable from `pickup_slots.fee` today, and `order_items.unit_price_at_sale` from `products.price` — but both record the value **at the moment of the business event** (Q5, BR-15/16). Storing the live value instead would silently rewrite historical invoices when a farmer edits a price. They are snapshots, not cached aggregates; no total is stored anywhere.
+**The one stored money value is not a 3NF violation.** `order_items.unit_price_at_sale` is derivable from `products.price`, but it records the value **at the moment of the business event** (Q5, BR-15). Storing the live value instead would silently rewrite historical invoices when a farmer edits a price. It is a snapshot, not a cached aggregate; no total is stored anywhere.
 
 ---
 
@@ -413,12 +378,12 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 | 5 | Legal status graph only (BR-01–03, Q32) | `sp_advance_leg` transition table | `pending → delivered` and `preparing → rejected` both refused |
 | 6 | Every status change stores old/new/actor/time (FR-37) | trigger `trg_order_status_audit` → `order_status_history` | history rows match the actions taken |
 | 7 | Privileged change audited even outside the app (FR-72) | same trigger → `audit_log`; app has no write grant | raw CLI `UPDATE` still writes an audit row |
-| 8 | A pickup leg's slot belongs to the leg's farm, matches the type, is active and future (FR-49/51, Q22); a delivery leg has none (Q39) | `sp_place_order` | `SLOT_INVALID` / `SLOT_TYPE_MISMATCH`; a placed delivery leg reads `slot_id IS NULL` |
-| 9 | Fee and unit price are snapshots (BR-15/16) | `sp_place_order` writes both; no update path | edit price/fee afterwards → placed leg unchanged |
+| 8 | A pickup leg shows its farm's address and phone; there is no schedule or fee (FR-49/53, Q40) | `sp_place_order` + cart/leg queries | checkout and leg detail name the farm; no slot/fee column exists |
+| 9 | The unit price is a snapshot (BR-15) | `sp_place_order` writes it; no update path | edit price afterwards → placed leg unchanged |
 | 10 | Delivery requires an address (BR-10) | `CHECK (fulfillment = 'pickup' OR delivery_address IS NOT NULL)` | refused insert |
 | 11 | One payment per leg (FR-55) | `UNIQUE (seller_order_id)` + `sp_place_order` | 1:1 rows |
 | 12 | One leg per farm per order (Q2) | `UNIQUE (order_id, farm_id)` | mixed cart → 1 order, N legs |
-| 13 | Totals reconcile (FR-24/65, BR-17) | `v_leg_summary` → `v_order_summary`, `fn_leg_total` | report vs Σ lines + fees = ₱0.00 |
+| 13 | Totals reconcile (FR-24/65, BR-17) | `v_leg_summary` → `v_order_summary`, `fn_leg_total` | report vs Σ lines = ₱0.00 |
 | 14 | Money is exact (NFR-10) | `DECIMAL(10,2)` everywhere; the driver returns strings | no float arithmetic in the app |
 | 15 | Admin only by seed (FR-08/10) | app enum on registration + seed-only row | forged `role=admin` ignored |
 | 16 | No partial order is expressible (FR-27, Q25) | grant: app has no `INSERT` on `orders`/`seller_orders`/`order_items`/`payments`, only `EXECUTE` | direct `INSERT` refused (err 1142) |
@@ -433,9 +398,9 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 | Ruling | Appears in the model as |
 |---|---|
 | Q1 | `farms` + `farm_members`; no `farmer_id` on `products` |
-| Q2 / Q2b | `seller_orders` is the leg; status, `slot_id`, `fee` and payment all hang off it |
-| Q4 | `pickup_slots.farm_id` |
-| Q5 | `seller_orders.fee` snapshot |
+| Q2 / Q2b | `seller_orders` is the leg; status and payment facts hang off it |
+| Q4 | (amended by Q40) pickup needs no schedule row; the farm's address is the collection point |
+| Q5 | (amended by Q40) no fee column; the unit price is the only money snapshot |
 | Q6 | `cart` + `cart_items` in the DB; `UNIQUE (customer_id)` |
 | Q8 | 7-value `status` enum; `ready` is one status, relabelled by `orders.fulfillment` |
 | Q9 | Stock mutation only inside `sp_place_order` / `sp_advance_leg` |
@@ -444,18 +409,19 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 | Q13 | free-text `products.unit` |
 | Q16 | `categories` lookup table + `products.category_id` |
 | Q18 | no total/subtotal columns; `line_total` is derived only |
-| Q20 | `sp_place_order(… slots JSON …)`; cart read inside the procedure |
+| Q20 | `sp_place_order(customer_id, fulfillment, address, OUT order_id)`; cart read inside the procedure |
 | Q21 | `payments` has no `amount` |
-| Q22 | `fee NOT NULL` (0.00 on a delivery leg); `slot_id` is `NULL` on delivery since Q39 |
+| Q22 | (amended by Q39/Q40) no slot reference or fee on a leg |
 | Q23 | revenue filter and date axis in the reporting views |
 | Q24 | `payments.status` transitions `unpaid → paid` on `delivered` (amended by Q33, which dropped `refunded`) |
 | Q25 | app grant = `SELECT` on the transactional tables + `EXECUTE` on procedures |
 | Q26 | `line_total` VIRTUAL; trigger writes history + audit; index list in §4; delivery `CHECK`; bcryptjs |
-| Q27 | `UNIQUE (farm_id, slot_date, start_time, type)` on `pickup_slots` — duplicate slot windows impossible |
+| Q27 | (superseded by Q40) the slot-window unique key left with `pickup_slots` |
 | Q28 | `INDEX (category_id)` on `products`; structural (no timing claim) |
 | Q29 | `farms.address` and `farms.phone` are `NOT NULL` |
 | Q30 | no schema change — interface ruling only (`DESIGN.md` D-1…D-8) |
 | Q31 | `order_status_history` begins at the first transition; no AFTER INSERT trigger, `from_status` stays `NOT NULL` |
+| Q40 | `pickup_slots` dropped; `seller_orders.slot_id`/`fee` dropped; totals are items only |
 
 ---
 
@@ -463,11 +429,11 @@ M7 measured every row above by making the index `INVISIBLE` and back (`npm run i
 
 | # | Item | Why it is not resolved here |
 |---|---|---|
-| OI-1 | ~~`pickup_slots` has no `UNIQUE` on slot windows~~ | **Resolved** (Q27): `UNIQUE (farm_id, slot_date, start_time, type)` |
+| OI-1 | ~~`pickup_slots` has no `UNIQUE` on slot windows~~ | **Closed** (Q40): the table is gone; no scheduling exists |
 | OI-2 | ~~No dedicated index for the category filter~~ | **Resolved** (Q28): `INDEX (category_id)`; listed as structural, not claimed as a measured win |
 | OI-3 | ~~`farms.address` / `farms.phone` nullability unruled~~ | **Resolved** (Q29): both `NOT NULL`; farmer registration must collect them |
 | OI-4 | `users.phone` is `NOT NULL` because FR-01 lists it at registration | confirm the form may not skip it |
-| OI-5 | `pickup_slots.capacity` is stored but never enforced (capacity limits are out of scope) | label it "informational" on the slide, or a grader reads it as a broken constraint |
+| OI-5 | ~~`pickup_slots.capacity` is stored but never enforced~~ | **Closed** (Q40): the column and table are gone |
 | OI-6 | No audit trigger for price/stock edits; FR-72 is demonstrated on leg status only | accepted scope; say so rather than implying full-table auditing |
 | OI-7 | ~~A newly created leg (`pending`) has no `order_status_history` row until its first transition~~ | **Resolved** (Q31): history starts at the first transition. The UI draws the "Placed" row from `seller_orders.created_at`; no AFTER INSERT trigger, no synthetic history row |
 | OI-8 | ~~`payments.paid_at` is retained when the status becomes `refunded`~~ | **Resolved** (Q33): no `refunded` state exists. `paid_at` is set once, on delivery |

@@ -92,6 +92,9 @@
   left: 16px;
   top: -64px;
   z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 10px 14px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
@@ -137,6 +140,21 @@
   height: 10px;
   border-radius: 3px;
   background: var(--brand-700);
+}
+.app-page .brand-word {
+  display: inline-flex;
+  align-items: baseline;
+}
+.app-page .brand-agri {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+}
+.app-page .brand-fresh {
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.03em;
 }
 .app-page .site-nav {
   display: flex;
@@ -250,11 +268,11 @@
     opacity: 1;
   }
 }
-.app-page .eyebrow {
-  margin: 0 0 12px;
+.app-page .masthead .eyebrow {
+  margin: 0 0 10px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--brand-700);
 }
@@ -266,33 +284,20 @@
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
+.app-page .masthead-line {
+  max-width: 40ch;
+  margin: 0 0 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--brand-800);
+}
 .app-page .lede {
   max-width: 52ch;
   margin: 0;
   font-size: 16px;
   color: var(--ink-muted);
-}
-.app-page .facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin: 24px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-.app-page .facts li {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.app-page .facts li::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand-700);
 }
 
 .app-page .masthead-panel {
@@ -740,6 +745,19 @@
     --page-pad: 16px;
     --gutter: 16px;
   }
+  /* Touch widths: every link outside running text is 44px tall (WCAG 2.2 target size). */
+  .app-page .brand,
+  .app-page .foot-links a,
+  .app-page .breadcrumb a,
+  .app-page .staff-user a,
+  .app-page .details summary {
+    min-height: 44px;
+  }
+  .app-page .foot-links a,
+  .app-page .breadcrumb a {
+    display: inline-flex;
+    align-items: center;
+  }
   .app-page .head-row {
     flex-wrap: wrap;
     gap: 8px;
@@ -766,6 +784,14 @@
   }
   .app-page .chip {
     min-height: 44px;
+  }
+  .app-page .nav-link,
+  .app-page .page-link,
+  .app-page .sign-out button {
+    min-height: 44px;
+  }
+  .app-page .page-link {
+    min-width: 44px;
   }
   .app-page .grid {
     grid-template-columns: 1fr;
@@ -818,6 +844,48 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
+}
+.app-page .row-end {
+  align-items: flex-end;
+}
+.app-page .filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.app-page .filter-field {
+  min-width: 180px;
+}
+.app-page .pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.app-page .pager p {
+  margin: 0;
+}
+.app-page .chart {
+  margin: 4px 0 16px;
+}
+.app-page .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px;
+  color: var(--ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.app-page .toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand-800);
 }
 .app-page .spread {
   display: flex;
@@ -927,6 +995,15 @@
   font-size: 13px;
   color: var(--ink-muted);
 }
+/* A photo the product already has, shown beside its field so an edit is not blind. */
+.app-page .photo-current {
+  width: 96px;
+  height: 72px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--brand-50);
+}
 .app-page .checkbox {
   display: flex;
   align-items: center;
@@ -946,6 +1023,8 @@
   gap: 12px;
 }
 .app-page .fieldset {
+  display: grid;
+  gap: 16px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -955,6 +1034,11 @@
   padding: 0;
   font-size: 20px;
   font-weight: 600;
+}
+/* A second group in one form reads as its own block, not a run-on of the first. */
+.app-page .form > .fieldset + .fieldset {
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
 }
 .app-page .radio-cards {
   display: grid;
@@ -1432,9 +1516,58 @@
 }
 .staff-user {
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
   margin-top: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--brand-50);
   font-size: 14px;
+}
+.staff-avatar {
+  grid-row: 1 / span 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--brand-800);
+  color: #fff;
+  font-weight: 700;
+}
+.staff-id {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.staff-id a {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.staff-id a:hover {
+  text-decoration: underline;
+}
+.role-badge {
+  justify-self: start;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.staff-user .sign-out {
+  grid-column: 1 / -1;
+  margin-top: 6px;
 }
 .staff-main {
   min-width: 0;
@@ -1472,19 +1605,28 @@
     justify-content: flex-end;
     gap: 8px;
     margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
   }
   .staff-note {
     display: none;
   }
   .staff-nav {
     grid-column: 1 / -1;
+    grid-row: 2;
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    overflow-x: auto;
   }
   .staff-nav .nav-link {
     width: auto;
     white-space: nowrap;
+  }
+  /* Brand and the user block share the first row; the tabs keep the second, so the header stays two rows. */
+  .staff-user {
+    grid-column: 2;
+    grid-row: 1;
   }
   .staff-main {
     padding: 24px 16px 48px;

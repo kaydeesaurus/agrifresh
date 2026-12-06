@@ -1,12 +1,13 @@
 // M6 evidence, re-runnable: the five views, the two functions, the reporting principal's
-// boundaries, the three subquery panels and R1-R3 over HTTP. Read-only, so nothing is cleaned up.
+// boundaries, the three subquery panels and R1-R5 over HTTP. Read-only, so nothing is cleaned up.
 //   1. agrifresh_ro reads every view and function, and is refused every base table (Q25).
 //   2. Each view's DEFINER is agrifresh_admin (ARCHITECTURE §5).
 //   3. fn_leg_total and fn_farm_revenue agree with the views they duplicate.
 //   4. R1 matches a hand SUM on the reporting basis, scoped for a farmer (FR-65, FR-68).
 //   5. R2's amounts are the legs' totals and every row is in the range (FR-64).
 //   6. R3 is ranked by quantity and its top row is the hand-computed maximum (FR-66).
-//   7. The range is validated, the role is enforced, and S13 renders for both staff roles.
+//   7. The range is validated, the role is enforced, and S13 renders for both staff roles; the
+//      admin's panels fetch on show, so their rows are asserted on R4/R5.
 // Usage: npm run dev (in another shell), then  npm run reports:check
 import mysql from "mysql2/promise";
 
@@ -103,7 +104,7 @@ try {
   // 3. The functions agree with the views.
   const [[sample]] = await root.query(
     `SELECT leg_id, total FROM v_leg_summary
-     WHERE items_total > 0 ORDER BY leg_id LIMIT 1`,
+     WHERE total > 0 ORDER BY leg_id LIMIT 1`,
   );
   const [[fnLeg]] = await root.query("SELECT fn_leg_total(?) AS total", [sample.leg_id]);
   check(
@@ -313,10 +314,23 @@ try {
   const [[lowStock]] = await root.query(
     "SELECT product_name FROM v_product_stock_alert ORDER BY stock_qty, product_name LIMIT 1",
   );
+  // S13's admin panels load when shown, so the rows are asserted on R4, the endpoint behind them.
+  const stock = await (await api("/api/reports/stock", admin)).json();
   check(
-    "the low-stock panel shows the view's most urgent row",
-    adminPage.html.includes("Low stock") && adminPage.html.includes(lowStock.product_name),
-    lowStock.product_name,
+    "the low-stock panel's data starts with the view's most urgent row",
+    adminPage.html.includes("Low stock") && stock[0]?.product === lowStock.product_name,
+    `${lowStock.product_name} / ${stock[0]?.product}`,
+  );
+
+  const panels = await api("/api/reports/admin", admin);
+  const panelBody = await panels.json();
+  const asFarmer = await api("/api/reports/admin", farmer);
+  check(
+    "R5 serves the three subquery panels to an admin only",
+    panels.status === 200 &&
+      ["inactiveCustomers", "neverOrdered", "bestSellers"].every((k) => Array.isArray(panelBody[k])) &&
+      asFarmer.status === 403,
+    `${panels.status} / ${asFarmer.status}`,
   );
 
   const badPage = await page(`/staff/reports?from=${to}&to=${from}`, admin);

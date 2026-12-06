@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 // S11's one form for create and edit. It sends only what P1/P2 document; the rules live in
 // lib/catalog.js, so a field message here is the route's message, not a second copy of the rule.
 // Required fields are marked in the label text and in aria-required (§12).
-export default function ProductForm({ product, farms, categories }) {
+export default function ProductForm({ product, photo = false, farms, categories }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -20,6 +20,7 @@ export default function ProductForm({ product, farms, categories }) {
     setError("");
     setFields({});
     const form = Object.fromEntries(new FormData(event.currentTarget));
+    const photo = event.currentTarget.elements.photo?.files?.[0];
     const body = {
       name: form.name,
       description: form.description,
@@ -27,7 +28,6 @@ export default function ProductForm({ product, farms, categories }) {
       price: form.price,
       stockQty: form.stockQty,
       categoryId: form.categoryId || null,
-      imageUrl: form.imageUrl,
       ...(editing ? { isActive: form.isActive === "on" } : { farmId: form.farmId }),
     };
     const res = await fetch(editing ? `/api/products/${product.id}` : "/api/products", {
@@ -51,6 +51,27 @@ export default function ProductForm({ product, farms, categories }) {
       setFields(payload?.error?.fields ?? {});
       return;
     }
+
+    if (photo) {
+      const saved = await res.json().catch(() => null);
+      const id = editing ? product.id : saved?.id;
+      const upload = new FormData();
+      upload.append("photo", photo);
+      const uploaded = id
+        ? await fetch(`/api/products/${id}/photo`, { method: "POST", body: upload }).catch(() => null)
+        : null;
+      if (!uploaded?.ok) {
+        const payload = await uploaded?.json().catch(() => null);
+        setBusy(false);
+        setError(
+          payload?.error?.fields?.photo ??
+            payload?.error?.message ??
+            "The product was saved, but its photo could not be uploaded.",
+        );
+        return;
+      }
+    }
+
     router.push("/staff/products");
     router.refresh();
   }
@@ -193,16 +214,20 @@ export default function ProductForm({ product, farms, categories }) {
       </label>
 
       <label className="field">
-        <span className="field-label">Image URL</span>
+        <span className="field-label">Photo</span>
+        {photo && (
+          <img className="photo-current" src={product.imageUrl} alt="" width={96} height={72} />
+        )}
         <input
           className="input"
-          id="pf-imageUrl"
-          name="imageUrl"
-          defaultValue={product?.imageUrl ?? ""}
-          maxLength={255}
-          aria-describedby={describedBy("imageUrl")}
+          name="photo"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          aria-describedby="pf-photo-hint"
         />
-        {message("imageUrl")}
+        <span className="field-hint" id="pf-photo-hint">
+          JPG, PNG or WebP, up to 5 MB. Saving uploads it to this server.
+        </span>
       </label>
 
       {editing && (

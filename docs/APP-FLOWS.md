@@ -1,6 +1,6 @@
 # AgriFresh — Application Flows
 
-**Status: implemented through M7.** Customer path (catalog with search, cart, checkout, pickup windows, own orders), staff leg management (queue, detail, transitions, cancel), product management and pickup-window publishing are built (Q36-Q39); the S15 audit browser and farm management stay out (Q35). Flows are derived from `REQUIREMENTS.md` (FR/BR ids) and the rulings in `PROJECT-PLAN.md` §10; screen-level layout is **Proposed** and carries no requirement.
+**Status: implemented through M7, with Q40/Q41.** Customer path (catalog with search, cart, checkout, own orders), staff leg management, product management, farm details and account editing are built; pickup is collected at the farm with no schedule or fee, and every public page shares one header/footer. The S15 audit browser remains out. Flows are derived from `REQUIREMENTS.md` (FR/BR ids) and the rulings in `PROJECT-PLAN.md` §10; screen-level layout is **Proposed** and carries no requirement.
 
 Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · [`ERD.md`](ERD.md) · [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`API-SPEC.md`](API-SPEC.md) · [`DESIGN.md`](DESIGN.md) · [`CONVENTIONS.md`](CONVENTIONS.md)
 
@@ -12,9 +12,9 @@ Navigation: [`README.md`](README.md) · [`REQUIREMENTS.md`](REQUIREMENTS.md) · 
 |---|---|---|---|
 | AF-1 | Visitor → customer | Register, log in, land on the catalog | FR-01, FR-02, FR-05, FR-07, FR-08 |
 | AF-2 | Customer | Browse, filter, add to cart, adjust, review | FR-11–FR-22 |
-| AF-3 | Customer | Checkout: fulfillment, address, pickup window, transaction | FR-23-FR-32 |
+| AF-3 | Customer | Checkout: fulfillment, address, transaction | FR-23–FR-32 |
 | AF-4 | Customer | Track an order, see per-leg status, cancel a pending leg | FR-59–FR-63, FR-41 |
-| AF-5 | Farmer | Register a farm, publish slots, add and retire products | FR-09, FR-43–FR-54 |
+| AF-5 | Farmer | Register a farm, edit farm details, add and retire products | FR-09, FR-43–FR-54, FR-77 |
 | AF-6 | Farmer / admin | Incoming leg queue, confirm, advance, reject | FR-33–FR-42 |
 | AF-7 | Admin | Cross-farm override and farm kill switch | FR-39, FR-13 |
 | AF-8 | Farmer / admin | Reports for a date range | FR-64–FR-68 |
@@ -31,14 +31,15 @@ Screens and routes are owned by `docs/DESIGN.md` (Q30); this table mirrors it. T
 | Catalog | public | Product grid with farm name, price, unit, stock badge, category filter, description disclosure | `/` |
 | Login / Register | public | Customer or farmer registration; `admin` is never offered | `/login`, `/register` |
 | Cart | customer | Lines, quantities, totals, "proceed to checkout" | `/cart` |
-| Checkout | customer | Fulfillment choice, per-farm pickup window (pickup only), address for delivery, order total | `/checkout` |
+| Checkout | customer | Fulfillment choice, delivery address, each farm's pickup address, order total | `/checkout` |
 | Order detail / confirmation | customer | Order reference, totals, per-leg pipeline, cancel while pending | `/orders/[id]` |
 | Order history | customer | Orders newest first, per-leg status | `/orders` |
-| Leg queue / detail | farmer, admin | Filter by status, transition buttons, timeline | `/staff/legs`, `/staff/legs/[id]` |
-| Products | farmer, admin | Create, edit, retire, adjust stock | `/staff/products`, `/staff/products/[id]` |
-| Slots | farmer, admin | Pickup windows per farm with fee (create-only, Q38/Q39) | `/staff/slots` |
-| Reports | farmer, admin | Sales, orders, popular products, date range, advanced-SQL panels | `/staff/reports` |
-| Farms | admin | Activate/deactivate a farm | `/staff/farms` |
+| Leg queue / detail | farmer, admin | Filter by status, page through the queue, transition buttons, timeline | `/staff/legs`, `/staff/legs/[id]` |
+| Products | farmer, admin | Search, create, edit, retire, adjust stock, upload a photo | `/staff/products`, `/staff/products/[id]` |
+| Reports | farmer, admin | Sales, orders, popular products, low stock, charts; admin panels can be hidden and load when shown | `/staff/reports` |
+| Farms | farmer, admin | Add a farm; edit its name, address and phone (farmer: own farms) | `/staff/farms`, `/staff/farms/new`, `/staff/farms/[id]` |
+| Account | any signed-in | Edit name, phone, email; change password | `/account` |
+| Accounts | admin | Search every account; edit a profile's name, email and phone (role and status stay in the database) | `/staff/users`, `/staff/users/[id]` |
 | Audit | admin | Status history and audit log (demonstration surface, D-4) | `/staff/audit` |
 
 Two absences are deliberate (Q30): there is no product detail page (the description opens inside the catalog card) and no farmer or admin dashboard (both land on `/staff/legs`).
@@ -75,7 +76,7 @@ flowchart TD
 | Every protected page checks the session server-side | Not a client-side redirect only | FR-05 |
 | Logout clears the session | Protected page then redirects to login | FR-07 |
 
-Post-login landing: customer → catalog; farmer and admin → `/staff/legs` (Q30 — there is no dashboard, and `/staff/legs` is the landing for both staff roles). A newly registered farmer is routed to `/staff/products` for the first-run slot callout (`DESIGN.md` S3). **Proposed.**
+Post-login landing: customer → catalog; farmer and admin → `/staff/legs` (Q30 — there is no dashboard, and `/staff/legs` is the landing for both staff roles). A newly registered farmer is routed to `/staff/products` for the first-run product callout (`DESIGN.md` S3). **Proposed.**
 
 ---
 
@@ -101,22 +102,22 @@ sequenceDiagram
     participant UI as Checkout screen
     participant API as POST /api/orders
     participant DB as MySQL
-    C->>UI: choose fulfillment (delivery/pickup), pickup window per farm, address
-    UI->>API: fulfillment, address, [{farmId, slotId}] (pickup only)
+    C->>UI: choose fulfillment (delivery/pickup), address for delivery
+    UI->>API: fulfillment, address
     API->>API: validate fields, resolve session
-    API->>DB: CALL sp_place_order(customer, fulfillment, address, slots, OUT order_id)
+    API->>DB: CALL sp_place_order(customer, fulfillment, address, OUT order_id)
     activate DB
     Note over DB: START TRANSACTION
     DB->>DB: read cart FOR UPDATE, prices from products
     DB->>DB: group lines by farm → one leg per farm
-    DB->>DB: validate stock, address; for pickup the window ownership/type/date
+    DB->>DB: validate stock; delivery requires an address
     alt validation fails
         DB-->>API: SIGNAL (reason)
         Note over DB: ROLLBACK — no rows, stock unchanged
         API-->>UI: 409 with code and field
     else valid
         DB->>DB: insert order, legs, items, payments; decrement stock;
-        DB->>DB: pickup leg snapshots the window fee, delivery leg stores 0.00; clear cart
+        DB->>DB: clear cart
         Note over DB: COMMIT
         DB-->>API: order_id
         API-->>UI: 201 order + legs + totals
@@ -129,8 +130,8 @@ sequenceDiagram
 |---|---|
 | The cart and prices are read inside the procedure; the client supplies ids only | Q20 |
 | One order, one leg per farm, one payment per leg | Q2, Q2b, FR-28 |
-| Order total = Σ(qty × price) + pickup-window fees; a delivery leg's fee is 0.00 | FR-24, Q5, Q39 |
-| A pickup window must belong to that leg's farm, match the fulfillment type, be active and future; delivery books none | FR-49, FR-51, Q22, Q39 |
+| Order total = Σ(qty × price); there is no fee | FR-24, Q40 |
+| A pickup leg is collected at the farm; checkout shows that farm's address and phone | FR-49, FR-53, Q40 |
 | Delivery requires an address; pickup does not | FR-50, BR-10 |
 | Any failure rolls back everything: no order, no leg, no stock change, cart intact | FR-26, FR-27, FR-31, NFR-04 |
 | Success clears the cart and shows a reference | FR-31, FR-32 |
@@ -152,15 +153,17 @@ Concurrency branch (demonstrated in M4, not a UI feature): two customers check o
 
 ---
 
-## 7. AF-5 — Farmer onboarding, products and slots
+## 7. AF-5 — Farmer onboarding, products, farm details and photos
 
 1. Farmer registers; user + farm + membership are created in one transaction (FR-09, BR-23).
-2. Farmer sees only their own farms (FR-04). Direct access to another farm's product, slot or leg by id is a 404 (FR-46).
-3. **Pickup windows first, stock second.** A pickup leg cannot be placed without a window (`slot_id` set for pickup, Q22), so a farm with no active future pickup window cannot sell pickup; delivery needs none (Q39). The seed rolls every farm's pickup windows 30 days forward; a real farmer must publish windows before their first pickup sale.
-4. Product create: name, category, unit, price, stock, image URL (FR-43). Appears in the catalog immediately.
+2. Farmer sees only their own farms (FR-04). Direct access to another farm's product, farm or leg by id is a 404 (FR-46).
+3. **Pickup needs no scheduling.** A pickup order is collected at the farm, so checkout shows that farm's address and phone and there is nothing to publish or book (Q40); delivery needs the buyer's address (FR-50).
+4. Product create: name, category, unit, price, stock, optional photo (FR-43, FR-77). Appears in the catalog immediately.
 5. Product edit: details, price, stock (FR-44). Placed legs keep the price recorded at sale (FR-47, BR-15).
 6. Retire: `is_active = false`; gone from the catalog, unorderable, still shown on historical orders (FR-45, Q10, BR-18). Nothing is deleted.
-7. Pickup window create: date, window, capacity, fee — the type is fixed at pickup (Q38, Q39). Duplicate windows are refused (Q27). Capacity is informational (out of scope). Fee edits never change placed legs (Q5, BR-16); editing is not built (F3 out, Q35).
+7. Photo: S11 uploads JPG/PNG/WebP up to 5 MB through P3; the file lands in `public/images/products` and `image_url` is set to it (FR-77, Q41).
+8. Farm details: S14 adds a farm through F2 and edits name, address and phone through F4; a farmer creates one they are joined to and edits only a farm they belong to, an admin any farm (FR-54, Q41). The new address is what pickup customers see.
+9. Account: any signed-in user edits name, phone, email and password at S16 through A6; a password change requires the current password (FR-76, Q41). An admin can edit another account's name, email and phone at S17 through A7, and reset its password without the current one; role and status stay with the database grants (Q41).
 
 ---
 
@@ -200,7 +203,7 @@ Guards:
 ### 8.2 Farmer flow
 
 1. Queue lists legs for the farmer's farms only, filterable by status; admin sees all (FR-33, FR-39).
-2. Detail shows items, as-ordered prices, fulfillment type with the delivery address or the pickup window, fee, payment status and the history timeline (FR-53, FR-57, FR-37).
+2. Detail shows items, as-ordered prices, fulfillment type with the delivery address or the farm's pickup address and phone, payment status and the history timeline (FR-53, FR-57, FR-37, Q40).
 3. Farmer confirms or rejects a pending or confirmed leg (FR-34, Q32) or advances it step by step (FR-35). Illegal attempts surface `ILLEGAL_TRANSITION` as a readable message (FR-36, FR-74).
 4. Payment becomes `paid` when the leg is marked `delivered` — cash collected on delivery (BR-24, Q24).
 5. Reports then reflect the leg (AF-8).
@@ -209,7 +212,7 @@ Guards:
 
 ## 9. AF-7 — Admin
 
-1. Admin logs in from a seeded account (FR-03, FR-10) and sees every farm's products, slots, legs and reports (Q7).
+1. Admin logs in from a seeded account (FR-03, FR-10) and sees every farm's products, farms, legs and reports (Q7).
 2. Admin may perform any farmer action on any farm (FR-39), including transitions — the audit row records the admin as actor (FR-37).
 3. Admin may deactivate a farm; its products leave the catalog and new orders for it are impossible, while existing legs stand (FR-13, plan risk 7).
 4. Admin creates no other admins in the UI — provisioning is seed-only (FR-10).
@@ -219,9 +222,9 @@ Guards:
 ## 10. AF-8 — Reports
 
 1. Choose a date range (FR-67); default is the seeded window.
-2. **Sales** - legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue includes pickup-window fees (delivery legs carry 0.00); the basis is printed on screen (Q23, BR-26/27, FR-65, Q39).
+2. **Sales** — legs not in (`rejected`, `cancelled`), dated on the leg's `created_at`; revenue is items only; the basis is printed on screen (Q23, BR-26/27, FR-65, Q40).
 3. **Orders** — customer, date, status, amount (FR-64). A mixed order appears per leg with the leg's amount.
-4. **Popular products** — ranked by quantity, not by fee revenue (FR-66, BR-26).
+4. **Popular products** — ranked by quantity, not by revenue (FR-66, BR-26).
 5. Farmer reports cover their farms; admin reports cover all. Each farmer's total equals the admin total restricted to their farms; the seed gives one farm two members, so summing every farmer double-counts it (FR-68).
 6. Reports read through the read-only principal over views — a report query cannot mutate anything (Q25, NFR-01).
 
@@ -267,7 +270,7 @@ unpaid --(leg → delivered)--> paid
 |---|---|---|---|
 | Invalid form input | Message next to the field | Nothing written | FR-74, NFR-13 |
 | Checkout with insufficient stock | Which line, requested vs available | No order, no stock change, cart intact | FR-26, FR-31 |
-| Checkout with no active future pickup window for a farm (pickup order) | Window-specific refusal | No order | Q22, Q39, FR-51 |
+| A farm outside the caller's membership (S14) | Not found page | No farm returned | FR-04, Q41 |
 | Illegal status change | "That change is not allowed" | Leg unchanged, history unchanged | FR-36, FR-74 |
 | Foreign id in a URL | Not found page | No data returned | FR-62 |
 | Expired or missing session | Login page, then return | No mutation | FR-05, FR-22 |
@@ -283,8 +286,8 @@ These are **not** decisions, unless marked resolved. **OQ-4** needs a Lead rulin
 | # | Question | Why it matters | Affects |
 |---|---|---|---|
 | OQ-1 | ~~May a farmer reject a leg after confirming it?~~ | **Resolved** (Q32): yes, from `confirmed`. Not from `preparing` or `ready`. Add the edge to `sp_advance_leg`, §8.1 above and `API-SPEC.md` L3. | BR-01/02, FR-34/38, M4 |
-| OQ-2 | ~~Is the customer-facing order reference the order id, or a separate human-readable code?~~ | **Resolved** (Q30/D-6): the reference is display-only — `ORD-000123` derived from `orders.id`; no stored column and no schema change. | FR-32, `ERD.md` §2.9 |
-| OQ-3 | ~~Should `payments.status = refunded` be reachable at all?~~ | **Resolved** (Q33): removed. Payment is `unpaid` or `paid`; cancel and reject precede payment, so nothing is refunded. Post-delivery returns stay out of scope. | BR-24, Q24, `ERD.md` §2.12 |
+| OQ-2 | ~~Is the customer-facing order reference the order id, or a separate human-readable code?~~ | **Resolved** (Q30/D-6): the reference is display-only — `ORD-000123` derived from `orders.id`; no stored column and no schema change. | FR-32, `ERD.md` §2.8 |
+| OQ-3 | ~~Should `payments.status = refunded` be reachable at all?~~ | **Resolved** (Q33): removed. Payment is `unpaid` or `paid`; cancel and reject precede payment, so nothing is refunded. Post-delivery returns stay out of scope. | BR-24, Q24, `ERD.md` §2.11 |
 | OQ-4 | `users.phone` is `NOT NULL` (FR-01 lists it) — may the registration form skip it? | Already an open item in `ERD.md` OI-4. If not required, the column must allow NULL. | FR-01, `ERD.md` §2.1 |
 
 ---

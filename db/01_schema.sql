@@ -1,5 +1,5 @@
 -- AgriFresh - 01_schema.sql
--- Physical schema. Normative source: docs/ERD.md (Q1-Q33). 14 tables, no views,
+-- Physical schema. Normative source: docs/ERD.md (Q1-Q33, Q40). 13 tables, no views,
 -- no procedures, no triggers, no grants - those live in 07..11 (docs/CONVENTIONS.md).
 -- Target: MySQL 8.0.16+ (CHECK constraints are enforced from 8.0.16, CN-15).
 -- Money: DECIMAL(10,2), PHP (Q12). No stored totals (Q18).
@@ -73,27 +73,7 @@ CREATE TABLE products (
   CONSTRAINT ck_products_stock CHECK (stock_qty >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.6 pickup_slots --------------------------------------------------------
-CREATE TABLE pickup_slots (
-  id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  farm_id    BIGINT UNSIGNED NOT NULL,
-  type       ENUM('delivery','pickup') NOT NULL,
-  slot_date  DATE            NOT NULL,
-  start_time TIME            NOT NULL,
-  end_time   TIME            NOT NULL,
-  capacity   INT             NOT NULL,
-  fee        DECIMAL(10,2)   NOT NULL DEFAULT 0.00,
-  is_active  TINYINT(1)      NOT NULL DEFAULT 1,
-  PRIMARY KEY (id),
-  UNIQUE KEY uq_slots_window (farm_id, slot_date, start_time, type),
-  KEY idx_slots_farm_active_date (farm_id, is_active, slot_date),
-  CONSTRAINT fk_slots_farm FOREIGN KEY (farm_id) REFERENCES farms (id) ON DELETE RESTRICT,
-  CONSTRAINT ck_slots_time CHECK (end_time > start_time),
-  CONSTRAINT ck_slots_capacity CHECK (capacity > 0),
-  CONSTRAINT ck_slots_fee CHECK (fee >= 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
--- 2.7 cart ----------------------------------------------------------------
+-- 2.6 cart ----------------------------------------------------------------
 CREATE TABLE cart (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   customer_id BIGINT UNSIGNED NOT NULL,
@@ -104,7 +84,7 @@ CREATE TABLE cart (
   CONSTRAINT fk_cart_customer FOREIGN KEY (customer_id) REFERENCES users (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.8 cart_items ----------------------------------------------------------
+-- 2.7 cart_items ----------------------------------------------------------
 CREATE TABLE cart_items (
   cart_id    BIGINT UNSIGNED NOT NULL,
   product_id BIGINT UNSIGNED NOT NULL,
@@ -116,7 +96,7 @@ CREATE TABLE cart_items (
   CONSTRAINT ck_cart_items_qty CHECK (qty > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.9 orders --------------------------------------------------------------
+-- 2.8 orders --------------------------------------------------------------
 CREATE TABLE orders (
   id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   customer_id      BIGINT UNSIGNED NOT NULL,
@@ -129,29 +109,24 @@ CREATE TABLE orders (
   CONSTRAINT ck_orders_delivery_address CHECK (fulfillment = 'pickup' OR delivery_address IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.10 seller_orders (the leg, Q2) ---------------------------------------
+-- 2.9 seller_orders (the leg, Q2) ----------------------------------------
+-- No schedule and no fee: pickup is a straight collection at the farm (Q40).
 CREATE TABLE seller_orders (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   order_id   BIGINT UNSIGNED NOT NULL,
   farm_id    BIGINT UNSIGNED NOT NULL,
   status     ENUM('pending','confirmed','preparing','ready','delivered','rejected','cancelled')
              NOT NULL DEFAULT 'pending',
-  -- NULL on a delivery leg: delivery goes straight to the address and books no window (Q39).
-  -- Pickup legs still carry their window and its snapshotted fee.
-  slot_id    BIGINT UNSIGNED NULL,
-  fee        DECIMAL(10,2)   NOT NULL,
   created_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_legs_order_farm (order_id, farm_id),
   KEY idx_legs_farm_status_date (farm_id, status, created_at),
   CONSTRAINT fk_legs_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE RESTRICT,
-  CONSTRAINT fk_legs_farm FOREIGN KEY (farm_id) REFERENCES farms (id) ON DELETE RESTRICT,
-  CONSTRAINT fk_legs_slot FOREIGN KEY (slot_id) REFERENCES pickup_slots (id) ON DELETE RESTRICT,
-  CONSTRAINT ck_legs_fee CHECK (fee >= 0)
+  CONSTRAINT fk_legs_farm FOREIGN KEY (farm_id) REFERENCES farms (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.11 order_items --------------------------------------------------------
+-- 2.10 order_items --------------------------------------------------------
 CREATE TABLE order_items (
   seller_order_id    BIGINT UNSIGNED NOT NULL,
   product_id         BIGINT UNSIGNED NOT NULL,
@@ -166,7 +141,7 @@ CREATE TABLE order_items (
   CONSTRAINT ck_items_price CHECK (unit_price_at_sale >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.12 payments -----------------------------------------------------------
+-- 2.11 payments -----------------------------------------------------------
 CREATE TABLE payments (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   seller_order_id BIGINT UNSIGNED NOT NULL,
@@ -178,7 +153,7 @@ CREATE TABLE payments (
   CONSTRAINT fk_payments_leg FOREIGN KEY (seller_order_id) REFERENCES seller_orders (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.13 order_status_history ----------------------------------------------
+-- 2.12 order_status_history ----------------------------------------------
 CREATE TABLE order_status_history (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   seller_order_id BIGINT UNSIGNED NOT NULL,
@@ -192,7 +167,7 @@ CREATE TABLE order_status_history (
   CONSTRAINT fk_history_actor FOREIGN KEY (changed_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 2.14 audit_log ----------------------------------------------------------
+-- 2.13 audit_log ----------------------------------------------------------
 CREATE TABLE audit_log (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   actor_id   BIGINT UNSIGNED NULL,

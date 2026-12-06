@@ -147,10 +147,10 @@ try {
     `HTTP ${res.status}, id ${product.id}`,
   );
   check("C1 lists the new product immediately", await catalogHas(farm.farm_id, product.id));
-  const list = await page("/staff/products", farmerSession.cookie);
+  const list = await page(`/staff/products?q=${encodeURIComponent(name)}`, farmerSession.cookie);
   check(
     "S10 lists it and links to the edit form",
-    list.status === 200 && list.html.includes(name) && list.html.includes(`/staff/products/${product.id}`),
+    list.status === 200 && list.html.includes(`/staff/products/${product.id}`),
     `${list.status}`,
   );
   const edit = await page(`/staff/products/${product.id}`, farmerSession.cookie);
@@ -212,32 +212,24 @@ try {
   res = await send(`/api/products/${product.id}`, "PATCH", { isActive: false }, adminSession.cookie);
   check("P2 retires the product", res.status === 200 && (await res.json()).isActive === false, `HTTP ${res.status}`);
   check("C1 hides a retired product", !(await catalogHas(farm.farm_id, product.id)));
-  const activeList = await page("/staff/products", farmerSession.cookie);
-  const retiredList = await page("/staff/products?show=retired", farmerSession.cookie);
+  const q = encodeURIComponent(name);
+  const activeList = await page(`/staff/products?show=active&q=${q}`, farmerSession.cookie);
+  const retiredList = await page(`/staff/products?show=retired&q=${q}`, farmerSession.cookie);
   check(
     "S10 moves it from Active to Retired",
-    !activeList.html.includes(name) && retiredList.html.includes(name),
+    !activeList.html.includes(`/staff/products/${product.id}"`) &&
+      retiredList.html.includes(`/staff/products/${product.id}"`),
     `${activeList.status}/${retiredList.status}`,
   );
   res = await send("/api/cart/items", "POST", { productId: product.id, qty: 1 }, customer);
   check("K2 refuses a retired product", res.status === 404, `HTTP ${res.status}`);
 
-  const slots = await (await get(`/api/slots?farmId=${farm.farm_id}&type=pickup`)).json();
-  if (slots.length === 0) {
-    check("the seed has a future pickup window on the probe farm", false, "run db:setup first");
-  } else {
-    res = await send(
-      "/api/orders",
-      "POST",
-      { fulfillment: "pickup", slots: [{ farmId: farm.farm_id, slotId: slots[0].id }] },
-      customer,
-    );
-    check(
-      "checkout refuses a line retired after the add with PRODUCT_UNAVAILABLE",
-      res.status === 409 && (await res.json()).error.code === "PRODUCT_UNAVAILABLE",
-      `HTTP ${res.status}`,
-    );
-  }
+  res = await send("/api/orders", "POST", { fulfillment: "pickup" }, customer);
+  check(
+    "checkout refuses a line retired after the add with PRODUCT_UNAVAILABLE",
+    res.status === 409 && (await res.json()).error.code === "PRODUCT_UNAVAILABLE",
+    `HTTP ${res.status}`,
+  );
   await send(`/api/products/${product.id}`, "PATCH", { isActive: true }, farmerSession.cookie);
   check("un-retiring puts it back in C1", await catalogHas(farm.farm_id, product.id));
 

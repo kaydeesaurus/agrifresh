@@ -40,7 +40,7 @@ SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `
 
 | ID | Rule | Label | Basis |
 |---|---|---|---|
-| CV-12 | Every statement uses bound parameters. No interpolation, not even for integers, `LIKE` prefixes or the JSON slot argument. | Approved | FR-70, NFR-03 |
+| CV-12 | Every statement uses bound parameters. No interpolation, not even for integers or `LIKE` prefixes. | Approved | FR-70, NFR-03 |
 | CV-13 | No multi-statement SQL from the app. One statement or one `CALL` per query; DDL lives in the setup scripts only. | Approved intent | NFR-03 |
 | CV-14 | Transactional writes go through `sp_place_order` / `sp_advance_leg`. The app principal has no `INSERT`/`UPDATE`/`DELETE` on `orders`, `seller_orders`, `order_items`, `payments`, and no write grant on `order_status_history` or `audit_log`. | Approved | Q25 |
 | CV-15 | Reads that feed reports use the reporting principal over views and functions, never the operational principal. | Approved | Q25, NFR-01 |
@@ -48,7 +48,7 @@ SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `
 | CV-16 | Lock order inside a transaction is fixed: cart row, then cart items ordered by `product_id`, then products. Prevent deadlocks by never taking them in another order. | Proposed default | M4 design |
 | CV-17 | Totals are derived in SQL (views/functions). Never store a subtotal or total in the app or a column. | Approved | Q18, Q21 |
 | CV-18 | Products are retired (`is_active = 0`), never deleted; no `DELETE` appears in app SQL. | Approved | Q10, BR-18 |
-| CV-19 | Slot capacity is stored but never enforced. Do not add a decrementing capacity counter. | Approved | `ERD.md` OI-5 |
+| CV-19 | (withdrawn by Q40) there is no `pickup_slots` table or capacity counter to enforce. | Approved | Q40 |
 
 **Timeout and pool defaults** (proposed): pool size 5–10, connection timeout 5 s, query timeout 10 s on report queries. These are demo-laptop settings, not requirements.
 
@@ -58,7 +58,7 @@ SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `
 
 | ID | Rule | Label | Basis |
 |---|---|---|---|
-| CV-20 | Money in the DB is `DECIMAL(10,2)`; `order_items.line_total` is `DECIMAL(14,2)` and VIRTUAL. | Approved | Q12, Q26, `ERD.md` §2.11 |
+| CV-20 | Money in the DB is `DECIMAL(10,2)`; `order_items.line_total` is `DECIMAL(14,2)` and VIRTUAL. | Approved | Q12, Q26, `ERD.md` §2.10 |
 | CV-21 | Money in JS is a **string** from the driver to the response. No `parseFloat`, no arithmetic in JS; sum in SQL. | Approved | NFR-10, `ERD.md` invariant 14 |
 | CV-22 | Currency is PHP. Format for display with `₱` and two decimals; never mix locales. | Approved | Q12 |
 | CV-23 | `DATETIME` is server-local. Do not convert, do not assume UTC, do not add a timezone column. | Approved | CN-12, `ERD.md` §1 |
@@ -87,9 +87,9 @@ SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `
 | ID | Rule | Label | Basis |
 |---|---|---|---|
 | CV-34 | Synthetic data only. No real names, emails or phone numbers; no production data at any point. | Approved | NFR-14, CN-13 |
-| CV-35 | Seed volume: 10 farms × 40 products (~400), ~5k customers, ~20k orders, ~30k legs, ~60k order items, 30 days of pickup windows per farm (the delivery rows stay as history from before Q39). | Approved | M1, FR-75, Q26, Q39 |
+| CV-35 | Seed volume: 10 farms × 40 products (~400), ~5k customers, ~20k orders, ~30k legs, ~60k order items. | Approved | M1, FR-75, Q26, Q40 |
 | CV-36 | Seed is deterministic: same run produces the same row counts, so a benchmark can be repeated and quoted honestly. | Proposed default | FR-73 |
-| CV-37 | Pickup windows always roll 30 days forward; a demo must never fail because a pickup order has no window to point at (delivery needs none, Q39). | Approved | Q22, Q39 |
+| CV-37 | (withdrawn by Q40) pickup is collected at the farm, so no window is published or rolled forward; the seed supplies each farm's address and phone. | Approved | Q40 |
 | CV-38 | Seed statuses and dates are mixed deliberately: every report and filter has non-trivial data, including at least one rejected and one cancelled leg. | Approved intent | FR-65, Q23 |
 | CV-39 | `.env` and database dumps are never committed. Seed scripts contain no credentials. | Approved | NFR-16 |
 
@@ -124,7 +124,7 @@ SQL file roles, as built: `01_schema` DDL · `07_grants` (three principals) · `
 
 | ID | Rule | Label |
 |---|---|---|
-| CV-51 | One logical change per commit; the message names the artifact touched (`schema: add pickup_slots unique`, `api: leg transitions`). Conventional-commit prefixes are a suggestion, not a requirement. | Proposed default |
+| CV-51 | One logical change per commit; the message names the artifact touched (`schema: add farm_members user index`, `api: leg transitions`). Conventional-commit prefixes are a suggestion, not a requirement. | Proposed default |
 | CV-52 | A change touching a table, route, flow or rule updates its owner document in the same commit (`README.md` §3). | Approved |
 | CV-53 | Do not commit generated dumps, `node_modules`, `.env` or large binaries. | Approved (NFR-16) |
 | CV-54 | Never rewrite the history that carries evidence (captured logs and screenshots are referenced by milestone). | Proposed default |

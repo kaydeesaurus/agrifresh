@@ -15,8 +15,8 @@ DROP VIEW IF EXISTS v_leg_summary;
 DROP FUNCTION IF EXISTS fn_leg_total;
 DROP FUNCTION IF EXISTS fn_farm_revenue;
 
--- One row per leg: the leg total is always items + fee (Q18), the same expression fn_leg_total
--- returns. Reports read this instead of joining order_items themselves.
+-- One row per leg: the leg total is the sum of its lines (Q18, Q40), the same expression
+-- fn_leg_total returns. Reports read this instead of joining order_items themselves.
 CREATE DEFINER='agrifresh_admin'@'localhost' VIEW v_leg_summary AS
 SELECT so.id          AS leg_id,
        so.order_id,
@@ -26,16 +26,14 @@ SELECT so.id          AS leg_id,
        u.full_name    AS customer_name,
        so.status,
        so.created_at,
-       so.fee,
-       CAST(COALESCE(SUM(oi.line_total), 0) AS DECIMAL(14,2))       AS items_total,
-       CAST(COALESCE(SUM(oi.line_total), 0) + so.fee AS DECIMAL(14,2)) AS total
+       CAST(COALESCE(SUM(oi.line_total), 0) AS DECIMAL(14,2)) AS total
 FROM seller_orders so
 JOIN orders o ON o.id = so.order_id
 JOIN users u ON u.id = o.customer_id
 JOIN farms f ON f.id = so.farm_id
 LEFT JOIN order_items oi ON oi.seller_order_id = so.id
 GROUP BY so.id, so.order_id, so.farm_id, f.name, o.customer_id, u.full_name,
-         so.status, so.created_at, so.fee;
+         so.status, so.created_at;
 
 -- One row per order with its legs rolled up (FR-63). A mixed order reports 'mixed' rather than
 -- inventing a single stored status.
@@ -102,11 +100,11 @@ CREATE DEFINER='agrifresh_admin'@'localhost' FUNCTION fn_leg_total(p_leg_id BIGI
 RETURNS DECIMAL(14,2)
 READS SQL DATA
 RETURN (
-  SELECT CAST(COALESCE(SUM(oi.line_total), 0) + so.fee AS DECIMAL(14,2))
+  SELECT CAST(COALESCE(SUM(oi.line_total), 0) AS DECIMAL(14,2))
   FROM seller_orders so
   LEFT JOIN order_items oi ON oi.seller_order_id = so.id
   WHERE so.id = p_leg_id
-  GROUP BY so.id, so.fee
+  GROUP BY so.id
 );
 
 -- Revenue for one farm in a date range, on the same basis as v_sales_by_day (FR-65, FR-68).
@@ -119,14 +117,14 @@ READS SQL DATA
 RETURN (
   SELECT CAST(COALESCE(SUM(t.total), 0) AS DECIMAL(14,2))
   FROM (
-    SELECT COALESCE(SUM(oi.line_total), 0) + so.fee AS total
+    SELECT COALESCE(SUM(oi.line_total), 0) AS total
     FROM seller_orders so
     LEFT JOIN order_items oi ON oi.seller_order_id = so.id
     WHERE so.farm_id = p_farm_id
       AND so.status NOT IN ('rejected', 'cancelled')
       AND so.created_at >= p_from
       AND so.created_at < DATE_ADD(p_to, INTERVAL 1 DAY)
-    GROUP BY so.id, so.fee
+    GROUP BY so.id
   ) t
 );
 

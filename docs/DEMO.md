@@ -11,12 +11,12 @@ narrates ("this order is two rows in `seller_orders`" while the other clicks).
 
 | Check | Command / action |
 |---|---|
-| Database up and seeded | `npm run db:setup` (~25 s; 14 tables, 266,264 rows) |
+| Database up and seeded | `npm run db:setup` (~25 s; 13 tables, 262,044 rows) |
 | Dev server up | `npm run dev` → <http://localhost:3000> |
-| Pickup windows exist in the future (only needed for the pickup aside) | the seed covers today + 30 days; if today is past the seeded window, re-run `npm run db:setup` |
+| Farm details current (only needed for the pickup aside) | the seed supplies each farm's address and phone; edit them at `/staff/farms` if needed |
 | Customer cart is empty | reset below |
 | Browser profiles | one normal window (customer), one incognito window (farmer01), admin in whichever is free — three logins in one window costs about 20 s of the 5 minutes |
-| Zoom | 125–150% so the panel reads the statuses and fees |
+| Zoom | 125–150% so the panel reads the statuses and totals |
 
 **Reset the demo customer's cart** (the probes leave lines behind; a half-filled cart makes the
 checkout beat unpredictable):
@@ -97,25 +97,23 @@ here, then click **Proceed to checkout**.
 
 1. **Delivery** (radio). The address box appears.
 2. Type any address, e.g. `123 Demo St, Abucay`.
-3. Two farm sections appear, each listing its items and "Delivered by this farm to your address. No
-   delivery fee." Say why: a delivery order books no window, so there is no schedule to pick and no
-   fee to pay (Q39).
-4. **Place order**. The totals block shows Items + Fees = Total, with Fees at ₱0.00, and "Payment:
-   Cash on Delivery".
+3. Two farm sections appear, each listing its items and "Delivered by this farm to your address." Say
+   why: delivery is the address alone — there is no schedule and no fee (Q40).
+4. **Place order**. The totals block shows Items = Total and "Payment: Cash on Delivery".
 
 While it submits, narrate the procedure: cart locked `FOR UPDATE`, one leg per farm, guarded stock
-`UPDATE … WHERE stock_qty >= qty`, price snapshot, payment row, delivery leg with `slot_id NULL` and
-fee 0.00, one `COMMIT`. If a grader asks about windows, say pickup is the type that has them, and
-switch the radio to **Farm pickup** to show the per-farm window picker and its fee.
+`UPDATE … WHERE stock_qty >= qty`, price snapshot, payment row, one `COMMIT`. If a grader asks about
+pickup, switch the radio to **Farm pickup**: each farm's collection address and phone appear, with
+no schedule and no fee (Q40).
 
 ### 6. Confirmation (2:00)
 
 The confirmation replaces the form in place (no redirect) at `/checkout`: **Order ORD-…**, "2 legs",
-each leg with its farm, status, fee and total. Say the reference out loud — it is `ORD-` plus the
+each leg with its farm, status and total. Say the reference out loud — it is `ORD-` plus the
 zero-padded order id, and it is the only handle the customer gets ("nothing is sent by email or SMS").
 
 Then, at 2:20, **Catalog → Your orders** and open the newest order (`/orders/<id>`): two cards, each
-with "Delivery to your address", its fee (₱0.00), leg total, "Unpaid — cash on delivery", and a
+with "Delivery to your address", its leg total, "Unpaid — cash on delivery", and a
 timeline that starts at "Placed" (no history row until the first transition, Q31). Keep this tab; you return to it in
 step 7.
 
@@ -164,6 +162,13 @@ allowed), open the same `/staff/legs/<id>` URL →
 **404**. "A leg outside your farms is not forbidden, it does not exist." Do not explain the code;
 the 404 is the explanation.
 
+### 7c. Optional: the Q41 surfaces (20 s)
+
+Open **Farms** in the staff window (`/staff/farms`) and change a farm's phone, or open `/account`
+as any role and change the full name; on the product form, upload a small image. One line: "edits are
+column-granted — `role`, `is_active` and any other column are outside the app's reach." Every public
+page already shows the shared header, footer and two-font wordmark.
+
 ### 8. Reports (3:40)
 
 `/staff/reports` in the farmer window — the panels are scoped to farms 1 and 2. Each panel heading
@@ -192,9 +197,9 @@ whether the field accepts the quotes is the browser's email rule, which no probe
 | If this happens | Show instead | Line |
 |---|---|---|
 | dev server is down | run `npm run dev`, reload | "One process to start." |
-| catalog empty / windows missing | `npm run db:setup` (25 s) | "The seed is re-runnable." |
+| catalog empty | `npm run db:setup` (25 s) | "The seed is re-runnable." |
 | cart has leftovers | the reset SQL above | — |
-| pickup says "No pickup slots for this farm right now" | reseed; the seed's window is relative to today | "Windows are data, not constants." |
+| pickup shows the wrong address | edit it at `/staff/farms`, reload checkout | "The collection point is farm data, not a constant." |
 | the new leg is not in the queue | SQL leg id, step 7 fallback | "Oldest-first, capped at 100 — a declared limit." |
 | a report is slow | let it run, name the row counts | "Aggregation, not access — measured in M7." |
 | the injected login unexpectedly succeeds | do not hide it — it would be a real finding; the probe `npm run auth:check` says otherwise | — |

@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import ProductForm from "../../../product-form";
 import { currentUser } from "@/lib/auth";
 import { getProduct, listCategories, listFarmChoices } from "@/lib/catalog";
@@ -16,6 +18,12 @@ export default async function StaffProductPage({ params }) {
   const product = editing && Number.isInteger(id) && id > 0 ? await getProduct(id, user) : null;
   if (editing && !product) notFound();
 
+  // The seed points image_url at a local file that may not be there; only preview one that is.
+  const photo = Boolean(
+    product?.imageUrl?.startsWith("/images/products/") &&
+      existsSync(path.join(process.cwd(), "public", product.imageUrl)),
+  );
+
   return (
     <main>
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -26,6 +34,7 @@ export default async function StaffProductPage({ params }) {
       </div>
       <ProductForm
         product={product}
+        photo={photo}
         farms={await listFarmChoices(user)}
         categories={await listCategories()}
       />
